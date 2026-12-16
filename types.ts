@@ -1,0 +1,87 @@
+export interface Ayah {
+  number: number;
+  text: string;
+  surah: {
+    number: number;
+    name: string;
+    englishName: string;
+  };
+  numberInSurah: number;
+  juz: number;
+  hizbQuarter: number;
+}
+
+export interface JuzData {
+  number: number;
+  ayahs: Ayah[];
+}
+
+export interface Reciter {
+  identifier: string;
+  name: string;
+  englishName: string;
+  everyayahFolder: string;
+  islamicNetworkBitrate?: number;
+}
+
+export interface Tafsir {
+  identifier: string;
+  name: string;
+  source: 'alquran' | 'spa5k';
+  slug?: string;
+}
+
+export enum ViewMode {
+  JuzList = 'JuzList',
+  Reading = 'Reading',
+}
+
+export interface JuzProgress {
+  lastIndex: number;
+  total: number;
+  lastAyahNumber?: number;
+  lastSurahName?: string;
+  lastNumberInSurah?: number;
+  updatedAt?: number;
+}
+
+export interface BookmarkEntry {
+  id: string;
+  juz: number;
+  ayahNumber: number;
+  numberInSurah: number;
+  surahName: string;
+  ayahSnippet: string;
+  note?: string;
+  savedAt: number;
+}
+
+export interface ArchivedJuzEntry {
+  juz: number;
+  archivedAt: number;
+  completedAt?: number;
+  note?: string;
+}
+
+export type CompletionColor = 'emerald' | 'amber' | 'teal' | 'indigo';
+
+export interface AppSettings {
+  enableBookmarks: boolean;
+  autoSaveLastPosition: boolean;
+  enableArchive: boolean;
+  autoArchiveOnComplete: boolean;
+  enableCompletionColor: boolean;
+  completionColor: CompletionColor;
+  autoScrollToAyah: boolean;
+  showProgressBars: boolean;
+}
+
+export interface UserProgress {
+  completedJuzs: number[];
+  lastReadJuz: number | null;
+  juzProgress: { [key: number]: JuzProgress };
+  bookmarks: BookmarkEntry[];
+  archivedJuzs: ArchivedJuzEntry[];
+}
+
+export type RepeatMode = 'none' | 'single' | 'juz';

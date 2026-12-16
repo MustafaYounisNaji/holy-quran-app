@@ -1,0 +1,10 @@
+{
+  "name": "مصحف الأجزاء - Quran Juz Reader",
+  "description": "تطبيق حديث وبسيط لقراءة القرآن الكريم وتدبر معانيه، مقسم إلى ٣٠ جزءاً مع إمكانية الاستماع لأشهر القراء ومطالعة التفاسير الموثوقة.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
