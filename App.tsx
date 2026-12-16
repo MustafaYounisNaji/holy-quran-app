@@ -3,6 +3,8 @@ import {
   Headphones,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
   Play,
   Pause,
   Square,
@@ -412,6 +414,20 @@ const App: React.FC = () => {
     const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
     return saved ? parseInt(saved, 10) : 420;
   });
+
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
+  const [mobilePanelCollapsed, setMobilePanelCollapsed] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   const isResizing = useRef(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => initialBundleRef.current.darkMode);
@@ -2321,21 +2337,68 @@ const App: React.FC = () => {
       <div className="flex flex-grow relative">
         {activeAyah && viewMode === ViewMode.Reading && (
           <aside
-            style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? `${sidebarWidth}px` : undefined }}
-            className="fixed right-0 bottom-0 top-[62px] w-full md:w-auto bg-white dark:bg-slate-900 border-l z-[45] flex flex-col shadow-xl border-slate-200 dark:border-slate-800"
+            style={{ width: isDesktop ? `${sidebarWidth}px` : undefined }}
+            className={`fixed z-[45] flex flex-col bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all duration-200 ${
+              isDesktop
+                ? 'right-0 bottom-0 top-[62px] border-l shadow-xl'
+                : `inset-x-0 bottom-0 top-auto w-full rounded-t-3xl border-t shadow-[0_-10px_30px_rgba(0,0,0,0.18)] ${
+                    mobilePanelCollapsed ? 'h-auto' : 'h-[40dvh] max-h-[42dvh]'
+                  }`
+            }`}
           >
-            <div className="flex flex-col h-full">
-              <div className="p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2">
-                <div className="flex flex-col">
-                  <h3 className="text-base font-bold text-emerald-800 dark:text-emerald-400">
+            <div className="flex flex-col h-full min-h-0">
+              {!isDesktop && (
+                <button
+                  type="button"
+                  onClick={() => setMobilePanelCollapsed((prev) => !prev)}
+                  className="w-full pt-2 pb-1 flex justify-center md:hidden focus:outline-none"
+                  aria-label={mobilePanelCollapsed ? 'توسيع لوحة التلاوة والتفسير' : 'تصغير لوحة التلاوة والتفسير'}
+                >
+                  <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                </button>
+              )}
+              <div className="px-3.5 py-2.5 md:p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2 shrink-0">
+                <div className="flex flex-col min-w-0">
+                  <h3 className="text-sm md:text-base font-bold text-emerald-800 dark:text-emerald-400 truncate">
                     {activeAyah.surah.name}
                   </h3>
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                     الآية {activeAyah.numberInSurah} · الجزء {activeAyah.juz}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {settings.enableBookmarks && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isDesktop && mobilePanelCollapsed && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handlePlayPauseToggle}
+                        className="p-2 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                        aria-label={isPlaying || echoRemaining !== null ? 'إيقاف مؤقت' : 'تشغيل التلاوة'}
+                      >
+                        {isPlaying || echoRemaining !== null ? <Pause size={15} /> : <Play size={15} />}
+                      </button>
+                      <div className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => setFontSize((s) => Math.max(18, s - 2))}
+                          className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
+                          aria-label="تصغير الخط"
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span className="text-[11px] font-bold px-1 tabular-nums">{fontSize}</span>
+                        <button
+                          type="button"
+                          onClick={() => setFontSize((s) => Math.min(64, s + 2))}
+                          className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
+                          aria-label="تكبير الخط"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  {settings.enableBookmarks && (!mobilePanelCollapsed || isDesktop) && (
                     <button
                       type="button"
                       onClick={() => toggleBookmarkForAyah(activeAyah)}
@@ -2355,13 +2418,24 @@ const App: React.FC = () => {
                       ) : (
                         <Bookmark size={14} />
                       )}
-                      <span>
+                      <span className="hidden sm:inline">
                         {progress.bookmarks.some(
                           (b) => b.id === `${activeAyah.juz}:${activeAyah.number}`
                         )
                           ? 'محفوظة'
                           : 'خزن الوصول'}
                       </span>
+                    </button>
+                  )}
+                  {!isDesktop && (
+                    <button
+                      type="button"
+                      onClick={() => setMobilePanelCollapsed((prev) => !prev)}
+                      className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                      aria-label={mobilePanelCollapsed ? 'إظهار التفسير والتحكم' : 'تصغير اللوحة لتوسيع المصحف'}
+                      title={mobilePanelCollapsed ? 'إظهار التفسير والتحكم' : 'تصغير اللوحة'}
+                    >
+                      {mobilePanelCollapsed ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
                     </button>
                   )}
                   <button
@@ -2377,13 +2451,17 @@ const App: React.FC = () => {
                   </button>
                 </div>
               </div>
-              {bookmarkFeedback && (
+              {bookmarkFeedback && (!mobilePanelCollapsed || isDesktop) && (
                 <div className="px-4 py-1.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200 text-xs font-bold text-center">
                   {bookmarkFeedback}
                 </div>
               )}
 
-              <div className="flex-grow overflow-y-auto p-4 custom-scrollbar text-right space-y-4">
+              <div
+                className={`flex-grow overflow-y-auto p-3.5 md:p-4 custom-scrollbar text-right space-y-3.5 md:space-y-4 ${
+                  !isDesktop && mobilePanelCollapsed ? 'hidden' : 'block'
+                }`}
+              >
                 <div className="p-3.5 bg-slate-100 dark:bg-slate-800/70 rounded-2xl space-y-3 border border-slate-200 dark:border-slate-700">
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
@@ -2948,7 +3026,10 @@ const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl border quran-text text-xl bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/50">
+                <div
+                  className="p-4 rounded-2xl border quran-text leading-[2.1] bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/50"
+                  style={{ fontSize: `${Math.min(44, Math.max(18, Math.round(fontSize * 0.8)))}px` }}
+                >
                   <span
                     className={
                       hideTextForTesting && !revealedAyahs.includes(activeAyah.number)
@@ -3015,18 +3096,21 @@ const App: React.FC = () => {
         )}
 
         <main
-          className="flex-grow overflow-y-auto transition-all"
+          className={`flex-grow overflow-y-auto transition-all ${
+            !isDesktop && activeAyah && viewMode === ViewMode.Reading
+              ? mobilePanelCollapsed
+                ? 'pb-24'
+                : 'pb-[44dvh]'
+              : ''
+          }`}
           style={{
             marginRight:
-              activeAyah &&
-              viewMode === ViewMode.Reading &&
-              typeof window !== 'undefined' &&
-              window.innerWidth >= 768
+              activeAyah && viewMode === ViewMode.Reading && isDesktop
                 ? `${sidebarWidth}px`
                 : '0px',
           }}
         >
-          <div className="container mx-auto px-4 py-8">
+          <div className="container mx-auto px-3 py-3 md:px-4 md:py-8">
             {loading ? (
               <div className="flex flex-col items-center justify-center py-24 gap-4">
                 <div className="w-12 h-12 border-4 border-emerald-700 border-t-transparent rounded-full animate-spin" />
@@ -3383,9 +3467,9 @@ const App: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="max-w-4xl mx-auto pb-28 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <div className="flex items-center gap-2">
+              <div className="max-w-4xl mx-auto pb-16 md:pb-28 space-y-4 md:space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setViewMode(ViewMode.JuzList)}
@@ -3404,7 +3488,7 @@ const App: React.FC = () => {
                       >
                         <ChevronRight size={16} />
                       </button>
-                      <span className="px-3 text-sm font-bold whitespace-nowrap">
+                      <span className="px-2 sm:px-3 text-xs sm:text-sm font-bold whitespace-nowrap">
                         الجزء {selectedJuz}
                       </span>
                       <button
@@ -3421,6 +3505,34 @@ const App: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                      title="حجم خط المصحف"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setFontSize((s) => Math.max(18, s - 2))}
+                        className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                        aria-label="تصغير خط المصحف"
+                        title="تصغير الخط"
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span className="text-xs font-bold min-w-[1.6rem] text-center tabular-nums flex items-center justify-center gap-0.5 text-slate-800 dark:text-slate-100">
+                        <TypeIcon size={12} className="text-emerald-700 dark:text-emerald-400" />
+                        {fontSize}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFontSize((s) => Math.min(64, s + 2))}
+                        className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                        aria-label="تكبير خط المصحف"
+                        title="تكبير الخط"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick={handlePlayPauseToggle}
@@ -3530,7 +3642,7 @@ const App: React.FC = () => {
                 </div>
 
                 <div
-                  className="p-6 md:p-12 rounded-3xl shadow-sm border quran-text text-right bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-950 dark:text-slate-100"
+                  className="p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text !leading-[2.1] sm:!leading-[2.4] text-right bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-950 dark:text-slate-100 overflow-x-hidden break-words"
                   style={{ fontSize: `${fontSize}px` }}
                 >
                   {juzData?.ayahs.map((ayah, index) => {
