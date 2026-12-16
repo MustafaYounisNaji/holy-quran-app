@@ -1758,7 +1758,10 @@ const App: React.FC = () => {
       if (code === 'auth/popup-blocked') {
         setAuthError('المتصفح منع نافذة تسجيل الدخول. يرجى السماح بالنوافذ المنبثقة ثم المحاولة مرة أخرى.');
       } else if (code === 'auth/unauthorized-domain') {
-        setAuthError('هذا النطاق غير مصرح به في إعدادات مصادقة Firebase حالياً.');
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          `النطاق (${host}) غير مضاف في النطاقات المصرح بها (Authorized domains) داخل إعدادات Authentication في Firebase.`
+        );
       } else if (code === 'auth/network-request-failed') {
         setAuthError('تعذر الاتصال بالإنترنت لإتمام تسجيل الدخول عبر Google.');
       } else {
