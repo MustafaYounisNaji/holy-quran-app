@@ -3,10 +3,10 @@ import { Download, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'surface';
+  variant?: 'navbar' | 'header';
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'header' }) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'navbar' }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -15,9 +15,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   }
 
   const buttonClasses =
-    variant === 'header'
-      ? 'px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0'
-      : 'px-4 py-2.5 rounded-xl border border-emerald-700/30 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 transition-colors inline-flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0';
+    variant === 'navbar'
+      ? 'px-3.5 py-2 rounded-lg border border-[#0f6848] bg-white hover:bg-emerald-50 text-[#0f6848] dark:bg-slate-900 dark:border-emerald-500 dark:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0'
+      : 'px-3 py-2 rounded-lg border border-emerald-400/50 bg-white/95 hover:bg-emerald-50 text-[#0f6848] dark:bg-slate-900 dark:border-emerald-600 dark:text-emerald-300 dark:hover:bg-emerald-950/60 transition-colors inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0';
 
   if (isInstallable) {
     return (
@@ -74,15 +74,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
               </div>
               <ol className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 space-y-2.5 leading-relaxed list-decimal list-inside">
                 <li>
-                  اضغط على زر المشاركة <Share size={14} className="inline mx-1 text-emerald-700" /> في شريط متصفح Safari.
+                  اضغط على أيقونة المشاركة{' '}
+                  <Share size={14} className="inline mx-1 text-[#0f6848] dark:text-emerald-400" />{' '}
+                  في أسفل المتصفح.
                 </li>
-                <li>مرّر للأسفل واختر <strong>إضافة إلى الصفحة الرئيسية</strong> (Add to Home Screen).</li>
-                <li>اضغط <strong>إضافة</strong> ليظهر مصحف الأجزاء كتطبيق مستقل.</li>
+                <li>
+                  اختر <strong>«إضافة إلى الصفحة الرئيسية»</strong> (Add to Home Screen).
+                </li>
+                <li>
+                  اضغط <strong>إضافة</strong> لتثبيت مصحف الأجزاء على جهازك.
+                </li>
               </ol>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors"
+                className="w-full py-2.5 rounded-xl bg-[#0f6848] hover:bg-emerald-800 text-white text-xs font-bold transition-colors"
               >
                 حسناً
               </button>

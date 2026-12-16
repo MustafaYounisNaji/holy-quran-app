@@ -79,12 +79,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </a>
           </nav>
 
-          {/* Zone 3: Single primary CTA */}
-          <div className="shrink-0">
+          {/* Zone 3: Primary CTA + conditional PWA Install button */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton variant="navbar" />
             <button
               type="button"
               onClick={authUser ? onEnterApp : onOpenAuth}
-              className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-lg bg-[#0f6848] hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
             >
               {authUser
                 ? `متابعة القراءة (${(profileDisplayName || authUser.displayName || 'حسابي').split(' ')[0]})`
@@ -123,8 +124,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   {authUser ? 'استعراض الأجزاء' : 'المتابعة كضيف على هذا الجهاز'}
                 </button>
-
-                <PWAInstallButton variant="surface" />
               </div>
             </div>
 
