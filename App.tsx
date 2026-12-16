@@ -43,8 +43,19 @@ import {
   Users,
   LogIn,
 } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
-import { auth, googleProvider } from './firebase';
+import {
+  onAuthStateChanged,
+  setPersistence,
+  signInWithPopup,
+  signOut,
+  User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  auth,
+  authPersistenceLocal,
+  authPersistenceSession,
+  googleProvider,
+} from './firebase';
 import { JUZ_NUMBERS, RECITERS, TAFSIR_OPTIONS } from './constants';
 import {
   ViewMode,
@@ -64,6 +75,7 @@ import { AccountModal } from './components/AccountModal';
 import { AuthPage } from './components/AuthPage';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   fetchJuz,
   fetchAyahTafsir,
@@ -96,6 +108,7 @@ import {
 } from './services/userStorageService';
 
 const SIDEBAR_WIDTH_KEY = 'quran_sidebar_width';
+const REMEMBER_SESSION_KEY = 'quran_remembered_session_v1';
 const DEFAULT_SETTINGS = DEFAULT_APP_SETTINGS;
 
 const COMPLETION_PALETTES: Record<
@@ -272,9 +285,21 @@ const App: React.FC = () => {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [showLandingPage, setShowLandingPage] = useState(true);
+  const [showLandingPage, setShowLandingPage] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem(REMEMBER_SESSION_KEY);
+    } catch {
+      return true;
+    }
+  });
   const [showAuthPage, setShowAuthPage] = useState(false);
-  const [hasEnteredAppAsGuest, setHasEnteredAppAsGuest] = useState(false);
+  const [hasEnteredAppAsGuest, setHasEnteredAppAsGuest] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(REMEMBER_SESSION_KEY) === 'guest';
+    } catch {
+      return false;
+    }
+  });
   const [showAccountModal, setShowAccountModal] = useState(false);
   const pendingSignupRef = useRef<SignupOnboardingOptions | null>(null);
   const loadedScopeRef = useRef<string>(initialScopeKey);
@@ -486,6 +511,7 @@ const App: React.FC = () => {
         setAuthUser(user);
         setAuthError(null);
         setShowAuthPage(false);
+        setShowLandingPage(false);
         try {
           const { bundle: cloudBundle, profileDisplayName } = await loadCloudUserBundle(
             user,
@@ -504,6 +530,15 @@ const App: React.FC = () => {
         clearCloudTracker();
         setAuthUser(null);
         setCloudDisplayName('');
+        try {
+          if (localStorage.getItem(REMEMBER_SESSION_KEY) === 'cloud') {
+            localStorage.removeItem(REMEMBER_SESSION_KEY);
+            setHasEnteredAppAsGuest(false);
+            setShowLandingPage(true);
+          }
+        } catch {
+          // Ignore storage access errors
+        }
         const guestScope = `local_${activeLocalProfileIdRef.current}`;
         if (loadedScopeRef.current !== guestScope) {
           resetTransientViewForUserSwitch();
@@ -1740,12 +1775,25 @@ const App: React.FC = () => {
     });
   };
 
-  const handleSignInWithGoogle = async (signupOptions?: SignupOnboardingOptions) => {
+  const handleSignInWithGoogle = async (
+    signupOptions?: SignupOnboardingOptions,
+    rememberMe = true
+  ) => {
     setAuthBusy(true);
     setAuthError(null);
     pendingSignupRef.current = signupOptions ?? null;
     try {
+      await setPersistence(
+        auth,
+        rememberMe ? authPersistenceLocal : authPersistenceSession
+      );
       await signInWithPopup(auth, googleProvider);
+      try {
+        if (rememberMe) localStorage.setItem(REMEMBER_SESSION_KEY, 'cloud');
+        else localStorage.removeItem(REMEMBER_SESSION_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       setShowAccountModal(false);
       setShowAuthPage(false);
       setShowLandingPage(false);
@@ -1777,6 +1825,11 @@ const App: React.FC = () => {
     setAuthError(null);
     try {
       await signOut(auth);
+      try {
+        localStorage.removeItem(REMEMBER_SESSION_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       setShowAccountModal(false);
       setHasEnteredAppAsGuest(false);
       setShowLandingPage(false);
@@ -1788,7 +1841,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleContinueAsGuest = (profileId?: string) => {
+  const handleContinueAsGuest = (profileId?: string, rememberMe = true) => {
     if (profileId && profileId !== activeLocalProfileId) {
       resetTransientViewForUserSwitch();
       saveLocalProfilesRegistry(profileId, localProfiles);
@@ -1796,6 +1849,12 @@ const App: React.FC = () => {
       const nextBundle = loadLocalScopedBundle(`local_${profileId}`);
       applyBundleToState(nextBundle);
       loadedScopeRef.current = `local_${profileId}`;
+    }
+    try {
+      if (rememberMe) localStorage.setItem(REMEMBER_SESSION_KEY, 'guest');
+      else localStorage.removeItem(REMEMBER_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
     }
     setHasEnteredAppAsGuest(true);
     setShowAuthPage(false);
@@ -1832,8 +1891,14 @@ const App: React.FC = () => {
     loadedScopeRef.current = `local_${newProfile.id}`;
   };
 
-  const handleCreateLocalProfileAndEnter = (name: string) => {
+  const handleCreateLocalProfileAndEnter = (name: string, rememberMe = true) => {
     handleCreateLocalProfile(name);
+    try {
+      if (rememberMe) localStorage.setItem(REMEMBER_SESSION_KEY, 'guest');
+      else localStorage.removeItem(REMEMBER_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setHasEnteredAppAsGuest(true);
     setShowAuthPage(false);
     setShowLandingPage(false);
@@ -2178,6 +2243,7 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="header" />
             {!authUser && (
               <button
                 type="button"

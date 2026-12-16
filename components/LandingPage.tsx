@@ -10,6 +10,7 @@ import {
   Target,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingPageProps {
   authUser: User | null;
@@ -122,6 +123,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   {authUser ? 'استعراض الأجزاء' : 'المتابعة كضيف على هذا الجهاز'}
                 </button>
+
+                <PWAInstallButton variant="surface" />
               </div>
             </div>
 

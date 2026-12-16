@@ -23,10 +23,13 @@ interface AuthPageProps {
   authError: string | null;
   darkMode: boolean;
   onToggleDarkMode: () => void;
-  onSignInWithGoogle: (signupOptions?: SignupOnboardingOptions) => Promise<void> | void;
+  onSignInWithGoogle: (
+    signupOptions?: SignupOnboardingOptions,
+    rememberMe?: boolean
+  ) => Promise<void> | void;
   onSignOut: () => Promise<void> | void;
-  onContinueAsGuest: (profileId?: string) => void;
-  onCreateLocalProfileAndEnter: (name: string) => void;
+  onContinueAsGuest: (profileId?: string, rememberMe?: boolean) => void;
+  onCreateLocalProfileAndEnter: (name: string, rememberMe?: boolean) => void;
   onReturnToLanding: () => void;
   onReturnToApp?: () => void;
   localProfiles: LocalProfile[];
@@ -84,6 +87,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [showLocalCreator, setShowLocalCreator] = useState(false);
   const [localProfileName, setLocalProfileName] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
 
   const handleModeChange = (nextMode: 'signin' | 'signup') => {
     setMode(nextMode);
@@ -92,7 +96,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   const handleSignInSubmit = async () => {
     setLocalError(null);
-    await onSignInWithGoogle();
+    await onSignInWithGoogle(undefined, rememberMe);
   };
 
   const handleSignUpSubmit = async (e: React.FormEvent) => {
@@ -103,18 +107,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       return;
     }
     setLocalError(null);
-    await onSignInWithGoogle({
-      displayName: cleanName,
-      reciterId: preferredReciterId,
-      completionColor: preferredColor,
-    });
+    await onSignInWithGoogle(
+      {
+        displayName: cleanName,
+        reciterId: preferredReciterId,
+        completionColor: preferredColor,
+      },
+      rememberMe
+    );
   };
 
   const handleCreateLocal = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = localProfileName.trim();
     if (!clean) return;
-    onCreateLocalProfileAndEnter(clean);
+    onCreateLocalProfileAndEnter(clean, rememberMe);
     setLocalProfileName('');
     setShowLocalCreator(false);
   };
@@ -372,10 +379,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   </button>
                 </form>
               )}
+
+              <label className="flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-1">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded accent-emerald-700 cursor-pointer"
+                />
+                <span>تذكرني على هذا الجهاز والدخول تلقائياً في المرات القادمة</span>
+              </label>
             </div>
 
             {/* Local / Guest Device Option */}
-            <div className="mt-7 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-400">
                   <Users size={15} />
@@ -418,7 +435,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <button
                       key={profile.id}
                       type="button"
-                      onClick={() => onContinueAsGuest(profile.id)}
+                      onClick={() => onContinueAsGuest(profile.id, rememberMe)}
                       className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors flex items-center gap-2 ${
                         isActive
                           ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
