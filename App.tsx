@@ -2351,18 +2351,18 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setMobilePanelCollapsed((prev) => !prev)}
-                  className="w-full pt-2 pb-1 flex justify-center md:hidden focus:outline-none"
-                  aria-label={mobilePanelCollapsed ? 'توسيع لوحة التلاوة والتفسير' : 'تصغير لوحة التلاوة والتفسير'}
+                  className="w-full pt-2.5 pb-1 flex flex-col items-center justify-center gap-1 md:hidden cursor-pointer group focus:outline-none"
+                  aria-label={mobilePanelCollapsed ? 'توسيع لوحة التلاوة والتفسير' : 'طي لوحة التلاوة والتفسير'}
                 >
-                  <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                  <span className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 group-hover:bg-emerald-500/70 transition-colors" />
                 </button>
               )}
-              <div className="px-3.5 py-2.5 md:p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2 shrink-0">
+              <div className="px-3 py-2 md:p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2 shrink-0">
                 <div className="flex flex-col min-w-0">
                   <h3 className="text-sm md:text-base font-bold text-emerald-800 dark:text-emerald-400 truncate">
                     {activeAyah.surah.name}
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
                     الآية {activeAyah.numberInSurah} · الجزء {activeAyah.juz}
                   </span>
                 </div>
@@ -2372,16 +2372,16 @@ const App: React.FC = () => {
                       <button
                         type="button"
                         onClick={handlePlayPauseToggle}
-                        className="p-2 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                        className="p-2 rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 active:scale-95 transition-all"
                         aria-label={isPlaying || echoRemaining !== null ? 'إيقاف مؤقت' : 'تشغيل التلاوة'}
                       >
                         {isPlaying || echoRemaining !== null ? <Pause size={15} /> : <Play size={15} />}
                       </button>
-                      <div className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-0.5 px-1 py-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                         <button
                           type="button"
                           onClick={() => setFontSize((s) => Math.max(18, s - 2))}
-                          className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
+                          className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700"
                           aria-label="تصغير الخط"
                         >
                           <Minus size={13} />
@@ -2390,7 +2390,7 @@ const App: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setFontSize((s) => Math.min(64, s + 2))}
-                          className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
+                          className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700"
                           aria-label="تكبير الخط"
                         >
                           <Plus size={13} />
@@ -2402,7 +2402,7 @@ const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleBookmarkForAyah(activeAyah)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors ${
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
                         progress.bookmarks.some(
                           (b) => b.id === `${activeAyah.juz}:${activeAyah.number}`
                         )
@@ -2431,11 +2431,21 @@ const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setMobilePanelCollapsed((prev) => !prev)}
-                      className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-                      aria-label={mobilePanelCollapsed ? 'إظهار التفسير والتحكم' : 'تصغير اللوحة لتوسيع المصحف'}
-                      title={mobilePanelCollapsed ? 'إظهار التفسير والتحكم' : 'تصغير اللوحة'}
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-1 active:scale-95 transition-all"
+                      aria-label={mobilePanelCollapsed ? 'توسيع لوحة التفسير والتحكم' : 'طي اللوحة لتوسيع المصحف'}
+                      title={mobilePanelCollapsed ? 'توسيع اللوحة' : 'طي اللوحة'}
                     >
-                      {mobilePanelCollapsed ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+                      {mobilePanelCollapsed ? (
+                        <>
+                          <ChevronUp size={15} />
+                          <span>توسيع</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown size={15} />
+                          <span>طي</span>
+                        </>
+                      )}
                     </button>
                   )}
                   <button
@@ -2444,8 +2454,9 @@ const App: React.FC = () => {
                       stopPlayback();
                       setActiveAyah(null);
                     }}
-                    className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                    className="p-2 rounded-xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400 text-slate-500 dark:text-slate-300 transition-colors"
                     aria-label="إغلاق لوحة التلاوة والتفسير"
+                    title="إغلاق اللوحة"
                   >
                     <X size={18} />
                   </button>
@@ -3027,7 +3038,7 @@ const App: React.FC = () => {
                 </div>
 
                 <div
-                  className="p-4 rounded-2xl border quran-text leading-[2.1] bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/50"
+                  className="hidden md:block p-4 rounded-2xl border quran-text leading-[2.1] bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/50"
                   style={{ fontSize: `${Math.min(44, Math.max(18, Math.round(fontSize * 0.8)))}px` }}
                 >
                   <span
