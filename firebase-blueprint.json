@@ -1,0 +1,313 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private authenticated user identity and profile metadata isolated per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this private profile."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Verified user email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Isolated per-user Quran reading settings, optional feature toggles, and search history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning these preferences."
+        },
+        "lastReadJuz": {
+          "type": "number",
+          "description": "Last Juz number opened by the user (1-30 or 0 if unset)."
+        },
+        "enableBookmarks": {
+          "type": "boolean",
+          "description": "Whether saving reading positions is enabled."
+        },
+        "autoSaveLastPosition": {
+          "type": "boolean",
+          "description": "Whether the last read ayah is automatically tracked."
+        },
+        "enableArchive": {
+          "type": "boolean",
+          "description": "Whether Juz archiving is enabled."
+        },
+        "autoArchiveOnComplete": {
+          "type": "boolean",
+          "description": "Whether completed Juzs are automatically archived."
+        },
+        "enableCompletionColor": {
+          "type": "boolean",
+          "description": "Whether completed Juz cards are highlighted with color."
+        },
+        "completionColor": {
+          "type": "string",
+          "enum": ["emerald", "amber", "teal", "indigo"],
+          "maxLength": 20,
+          "description": "Selected color palette for completed Juzs."
+        },
+        "autoScrollToAyah": {
+          "type": "boolean",
+          "description": "Whether the Mushaf scrolls automatically during playback."
+        },
+        "showProgressBars": {
+          "type": "boolean",
+          "description": "Whether Juz progress rings are displayed."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether dark mode is enabled."
+        },
+        "fontSize": {
+          "type": "number",
+          "description": "Quran Mushaf font size in pixels."
+        },
+        "tafsirFontSize": {
+          "type": "number",
+          "description": "Tafsir font size in pixels."
+        },
+        "reciterId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Preferred reciter identifier."
+        },
+        "tafsirId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Preferred tafsir identifier."
+        },
+        "playbackSpeed": {
+          "type": "number",
+          "description": "Audio playback speed multiplier."
+        },
+        "searchHistory": {
+          "type": "array",
+          "description": "Up to 6 recent search terms for this user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "lastReadJuz",
+        "enableBookmarks",
+        "autoSaveLastPosition",
+        "enableArchive",
+        "autoArchiveOnComplete",
+        "enableCompletionColor",
+        "completionColor",
+        "autoScrollToAyah",
+        "showProgressBars",
+        "darkMode",
+        "fontSize",
+        "tafsirFontSize",
+        "reciterId",
+        "tafsirId",
+        "playbackSpeed",
+        "searchHistory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserJuzState": {
+      "title": "UserJuzState",
+      "description": "Per-Juz completion, archive, and last-read ayah state isolated for a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this Juz record."
+        },
+        "juz": {
+          "type": "number",
+          "description": "Juz number (1-30)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the user marked this Juz completed."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the user archived this Juz."
+        },
+        "archivedAt": {
+          "type": "number",
+          "description": "Unix epoch ms when archived (0 if not archived)."
+        },
+        "completedAt": {
+          "type": "number",
+          "description": "Unix epoch ms when completed (0 if not completed)."
+        },
+        "lastIndex": {
+          "type": "number",
+          "description": "Zero-based index of the last ayah read in this Juz."
+        },
+        "total": {
+          "type": "number",
+          "description": "Total number of ayahs in this Juz."
+        },
+        "lastAyahNumber": {
+          "type": "number",
+          "description": "Global Quran ayah number last reached (0 if unset)."
+        },
+        "lastSurahName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Surah name of last reached ayah."
+        },
+        "lastNumberInSurah": {
+          "type": "number",
+          "description": "Ayah number within the Surah (0 if unset)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "juz",
+        "completed",
+        "archived",
+        "archivedAt",
+        "completedAt",
+        "lastIndex",
+        "total",
+        "lastAyahNumber",
+        "lastSurahName",
+        "lastNumberInSurah",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Saved ayah reading position ('خزن الوصول') owned exclusively by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this bookmark."
+        },
+        "juz": {
+          "type": "number",
+          "description": "Juz number (1-30)."
+        },
+        "ayahNumber": {
+          "type": "number",
+          "description": "Global Quran ayah number (1-6236)."
+        },
+        "numberInSurah": {
+          "type": "number",
+          "description": "Ayah number inside the Surah."
+        },
+        "surahName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Arabic Surah name."
+        },
+        "ayahSnippet": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Preview snippet of the saved ayah."
+        },
+        "savedAt": {
+          "type": "number",
+          "description": "Unix epoch ms when saved."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "juz",
+        "ayahNumber",
+        "numberInSurah",
+        "surahName",
+        "ayahSnippet",
+        "savedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user identity document strictly readable and writable only by the owning authenticated user."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user application preferences, font/reciter/tafsir choices, and search history."
+    },
+    "/users/{userId}/juzStates/{juzId}": {
+      "schema": { "$ref": "#/entities/UserJuzState" },
+      "description": "Per-user Juz progress, completion status, and archive state (1-30)."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Per-user saved ayah bookmarks for returning to exact reading positions."
+    }
+  }
+}

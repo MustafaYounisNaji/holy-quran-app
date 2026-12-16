@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  BookOpen,
   Headphones,
   ChevronRight,
   ChevronLeft,
@@ -41,7 +40,11 @@ import {
   Archive,
   ArchiveRestore,
   Sliders,
+  Users,
+  LogIn,
 } from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
 import { JUZ_NUMBERS, RECITERS, TAFSIR_OPTIONS } from './constants';
 import {
   ViewMode,
@@ -54,8 +57,13 @@ import {
   AppSettings,
   CompletionColor,
   BookmarkEntry,
+  SignupOnboardingOptions,
 } from './types';
 import { SettingsModal } from './components/SettingsModal';
+import { AccountModal } from './components/AccountModal';
+import { AuthPage } from './components/AuthPage';
+import { LandingPage } from './components/LandingPage';
+import { BrandLogo } from './components/BrandLogo';
 import {
   fetchJuz,
   fetchAyahTafsir,
@@ -66,27 +74,29 @@ import {
   fetchAyahByReference,
   prefetchSearchIndex,
 } from './services/quranService';
+import {
+  clearAllCloudBookmarks,
+  clearCloudTracker,
+  createDefaultBundle,
+  createEmptyProgress,
+  DEFAULT_APP_SETTINGS,
+  deleteCloudBookmark,
+  deleteLocalScopedBundle,
+  loadCloudUserBundle,
+  loadLocalProfilesRegistry,
+  loadLocalScopedBundle,
+  LocalProfile,
+  resetAllCloudUserProgress,
+  saveCloudBookmark,
+  saveCloudPreferences,
+  saveLocalProfilesRegistry,
+  saveLocalScopedBundle,
+  ScopedUserBundle,
+  upsertCloudJuzState,
+} from './services/userStorageService';
 
-const STORAGE_KEY = 'quran_juz_progress';
-const THEME_KEY = 'quran_dark_mode';
 const SIDEBAR_WIDTH_KEY = 'quran_sidebar_width';
-const TAFSIR_FONT_SIZE_KEY = 'quran_tafsir_font_size';
-const QURAN_FONT_SIZE_KEY = 'quran_main_font_size';
-const SEARCH_HISTORY_KEY = 'quran_search_history';
-const RECITER_KEY = 'quran_selected_reciter';
-const TAFSIR_KEY = 'quran_selected_tafsir';
-const SETTINGS_KEY = 'quran_app_settings';
-
-const DEFAULT_SETTINGS: AppSettings = {
-  enableBookmarks: true,
-  autoSaveLastPosition: true,
-  enableArchive: true,
-  autoArchiveOnComplete: false,
-  enableCompletionColor: true,
-  completionColor: 'emerald',
-  autoScrollToAyah: true,
-  showProgressBars: true,
-};
+const DEFAULT_SETTINGS = DEFAULT_APP_SETTINGS;
 
 const COMPLETION_PALETTES: Record<
   CompletionColor,
@@ -245,6 +255,32 @@ const HighlightedText: React.FC<{ text: string; term: string }> = ({ text, term 
 };
 
 const App: React.FC = () => {
+  const initialRegistryRef = useRef(loadLocalProfilesRegistry());
+  const initialScopeKey = `local_${initialRegistryRef.current.activeProfileId}`;
+  const initialBundleRef = useRef<ScopedUserBundle>(loadLocalScopedBundle(initialScopeKey));
+
+  const [localProfiles, setLocalProfiles] = useState<LocalProfile[]>(
+    initialRegistryRef.current.profiles
+  );
+  const [activeLocalProfileId, setActiveLocalProfileId] = useState<string>(
+    initialRegistryRef.current.activeProfileId
+  );
+  const activeLocalProfileIdRef = useRef<string>(initialRegistryRef.current.activeProfileId);
+
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
+  const [cloudDisplayName, setCloudDisplayName] = useState<string>('');
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showLandingPage, setShowLandingPage] = useState(true);
+  const [showAuthPage, setShowAuthPage] = useState(false);
+  const [hasEnteredAppAsGuest, setHasEnteredAppAsGuest] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const pendingSignupRef = useRef<SignupOnboardingOptions | null>(null);
+  const loadedScopeRef = useRef<string>(initialScopeKey);
+  const lastCloudPrefsHashRef = useRef<string>('');
+  const lastSyncedAyahRef = useRef<number | null>(null);
+
   const [viewMode, setViewMode] = useState<ViewMode>(ViewMode.JuzList);
   const [selectedJuz, setSelectedJuz] = useState<number | null>(null);
   const [juzData, setJuzData] = useState<JuzData | null>(null);
@@ -252,12 +288,12 @@ const App: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedReciter, setSelectedReciter] = useState<Reciter>(() => {
-    const savedId = localStorage.getItem(RECITER_KEY);
+    const savedId = initialBundleRef.current.reciterId;
     return RECITERS.find((r) => r.identifier === savedId) || RECITERS[0];
   });
 
   const [selectedTafsir, setSelectedTafsir] = useState<Tafsir>(() => {
-    const savedId = localStorage.getItem(TAFSIR_KEY);
+    const savedId = initialBundleRef.current.tafsirId;
     return TAFSIR_OPTIONS.find((t) => t.identifier === savedId) || TAFSIR_OPTIONS[0];
   });
 
@@ -284,21 +320,18 @@ const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [totalSearchMatches, setTotalSearchMatches] = useState(0);
-  const [searchHistory, setSearchHistory] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(SEARCH_HISTORY_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [searchHistory, setSearchHistory] = useState<string[]>(
+    () => initialBundleRef.current.searchHistory
+  );
   const [isSearching, setIsSearching] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [highlightTerm, setHighlightTerm] = useState('');
   const [focusedAyahNumber, setFocusedAyahNumber] = useState<number | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(
+    () => initialBundleRef.current.playbackSpeed
+  );
 
   // Tadabbur Assistant drawer state
   const [showAssistant, setShowAssistant] = useState(false);
@@ -344,15 +377,11 @@ const App: React.FC = () => {
     []
   );
 
-  const [fontSize, setFontSize] = useState<number>(() => {
-    const saved = localStorage.getItem(QURAN_FONT_SIZE_KEY);
-    return saved ? parseInt(saved, 10) : 34;
-  });
+  const [fontSize, setFontSize] = useState<number>(() => initialBundleRef.current.fontSize);
 
-  const [tafsirFontSize, setTafsirFontSize] = useState<number>(() => {
-    const saved = localStorage.getItem(TAFSIR_FONT_SIZE_KEY);
-    return saved ? parseInt(saved, 10) : 17;
-  });
+  const [tafsirFontSize, setTafsirFontSize] = useState<number>(
+    () => initialBundleRef.current.tafsirFontSize
+  );
 
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
@@ -360,49 +389,133 @@ const App: React.FC = () => {
   });
 
   const isResizing = useRef(false);
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(THEME_KEY);
-      return saved ? JSON.parse(saved) : false;
-    } catch {
-      return false;
-    }
-  });
+  const [darkMode, setDarkMode] = useState<boolean>(() => initialBundleRef.current.darkMode);
 
-  const [settings, setSettings] = useState<AppSettings>(() => {
-    try {
-      const saved = localStorage.getItem(SETTINGS_KEY);
-      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
-  });
+  const [settings, setSettings] = useState<AppSettings>(() => initialBundleRef.current.settings);
   const [showSettings, setShowSettings] = useState(false);
   const [juzListTab, setJuzListTab] = useState<'active' | 'archive' | 'bookmarks'>('active');
   const [bookmarkFeedback, setBookmarkFeedback] = useState<string | null>(null);
 
-  const [progress, setProgress] = useState<UserProgress>(() => {
-    const initial: UserProgress = {
-      completedJuzs: [],
-      lastReadJuz: null,
-      juzProgress: {},
-      bookmarks: [],
-      archivedJuzs: [],
-    };
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return initial;
-      const parsed = JSON.parse(saved);
-      return {
-        ...initial,
-        ...parsed,
-        bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
-        archivedJuzs: Array.isArray(parsed.archivedJuzs) ? parsed.archivedJuzs : [],
-      };
-    } catch {
-      return initial;
+  const [progress, setProgress] = useState<UserProgress>(() => initialBundleRef.current.progress);
+
+  const activeScopeKey = authUser ? `cloud_${authUser.uid}` : `local_${activeLocalProfileId}`;
+
+  const computePrefsHash = useCallback(
+    (bundle: ScopedUserBundle) =>
+      JSON.stringify({
+        lastReadJuz: bundle.progress.lastReadJuz ?? 0,
+        settings: bundle.settings,
+        darkMode: bundle.darkMode,
+        fontSize: bundle.fontSize,
+        tafsirFontSize: bundle.tafsirFontSize,
+        reciterId: bundle.reciterId,
+        tafsirId: bundle.tafsirId,
+        playbackSpeed: bundle.playbackSpeed,
+        searchHistory: bundle.searchHistory,
+      }),
+    []
+  );
+
+  const resetTransientViewForUserSwitch = useCallback(() => {
+    isManualStopRef.current = true;
+    if (audioPairRef.current) {
+      for (const el of audioPairRef.current) {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      }
     }
-  });
+    activeMetaRef.current = null;
+    standbyMetaRef.current = null;
+    lastSyncedAyahRef.current = null;
+    setIsPlaying(false);
+    setIsAudioLoading(false);
+    setAudioError(null);
+    setActiveAyah(null);
+    setSelectedJuz(null);
+    setJuzData(null);
+    setViewMode(ViewMode.JuzList);
+    setJuzListTab('active');
+    setSearchQuery('');
+    setSearchResults([]);
+    setTotalSearchMatches(0);
+    setShowResults(false);
+    setHighlightTerm('');
+    setAssistantMessages([]);
+    setAssistantError(null);
+    setRangeStart(null);
+    setRangeEnd(null);
+    setHideTextForTesting(false);
+    setRevealedAyahs([]);
+  }, []);
+
+  const applyBundleToState = useCallback(
+    (bundle: ScopedUserBundle) => {
+      setProgress(bundle.progress);
+      setSettings(bundle.settings);
+      setDarkMode(bundle.darkMode);
+      setFontSize(bundle.fontSize);
+      setTafsirFontSize(bundle.tafsirFontSize);
+      setSelectedReciter(RECITERS.find((r) => r.identifier === bundle.reciterId) || RECITERS[0]);
+      setSelectedTafsir(
+        TAFSIR_OPTIONS.find((t) => t.identifier === bundle.tafsirId) || TAFSIR_OPTIONS[0]
+      );
+      setPlaybackSpeed(bundle.playbackSpeed);
+      setSearchHistory(bundle.searchHistory);
+      lastCloudPrefsHashRef.current = computePrefsHash(bundle);
+    },
+    [computePrefsHash]
+  );
+
+  useEffect(() => {
+    activeLocalProfileIdRef.current = activeLocalProfileId;
+  }, [activeLocalProfileId]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const signupOpts = pendingSignupRef.current ?? undefined;
+        pendingSignupRef.current = null;
+        const nextScope = `cloud_${user.uid}`;
+        if (loadedScopeRef.current !== nextScope) {
+          resetTransientViewForUserSwitch();
+          loadedScopeRef.current = '';
+          const cachedCloudBundle = loadLocalScopedBundle(nextScope);
+          applyBundleToState(cachedCloudBundle);
+        }
+        setAuthUser(user);
+        setAuthError(null);
+        setShowAuthPage(false);
+        try {
+          const { bundle: cloudBundle, profileDisplayName } = await loadCloudUserBundle(
+            user,
+            signupOpts
+          );
+          setCloudDisplayName(profileDisplayName);
+          applyBundleToState(cloudBundle);
+          loadedScopeRef.current = nextScope;
+        } catch (err) {
+          console.error('Failed to sync cloud user bundle:', err);
+          loadedScopeRef.current = nextScope;
+        } finally {
+          setAuthReady(true);
+        }
+      } else {
+        clearCloudTracker();
+        setAuthUser(null);
+        setCloudDisplayName('');
+        const guestScope = `local_${activeLocalProfileIdRef.current}`;
+        if (loadedScopeRef.current !== guestScope) {
+          resetTransientViewForUserSwitch();
+          const localBundle = loadLocalScopedBundle(guestScope);
+          applyBundleToState(localBundle);
+          loadedScopeRef.current = guestScope;
+        }
+        setAuthReady(true);
+      }
+    });
+    return () => unsubscribe();
+  }, [applyBundleToState, resetTransientViewForUserSwitch]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -414,13 +527,52 @@ const App: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Persist complete bundle to active user's isolated localStorage scope and sync preferences to Firestore
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-  }, [progress]);
+    if (loadedScopeRef.current !== activeScopeKey) return;
 
-  useEffect(() => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  }, [settings]);
+    const currentBundle: ScopedUserBundle = {
+      progress,
+      settings,
+      darkMode,
+      fontSize,
+      tafsirFontSize,
+      reciterId: selectedReciter.identifier,
+      tafsirId: selectedTafsir.identifier,
+      playbackSpeed,
+      searchHistory,
+    };
+
+    saveLocalScopedBundle(activeScopeKey, currentBundle);
+
+    if (authReady && authUser) {
+      const nextHash = computePrefsHash(currentBundle);
+      if (nextHash !== lastCloudPrefsHashRef.current) {
+        const uid = authUser.uid;
+        const timer = setTimeout(() => {
+          lastCloudPrefsHashRef.current = nextHash;
+          saveCloudPreferences(uid, currentBundle).catch((err) => {
+            console.error('Cloud preferences sync error:', err);
+          });
+        }, 1000);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [
+    activeScopeKey,
+    authReady,
+    authUser,
+    computePrefsHash,
+    darkMode,
+    fontSize,
+    playbackSpeed,
+    progress,
+    searchHistory,
+    selectedReciter.identifier,
+    selectedTafsir.identifier,
+    settings,
+    tafsirFontSize,
+  ]);
 
   useEffect(() => {
     if (!settings.enableArchive && juzListTab === 'archive') {
@@ -432,27 +584,6 @@ const App: React.FC = () => {
   }, [settings.enableArchive, settings.enableBookmarks, juzListTab]);
 
   useEffect(() => {
-    localStorage.setItem(QURAN_FONT_SIZE_KEY, fontSize.toString());
-  }, [fontSize]);
-
-  useEffect(() => {
-    localStorage.setItem(TAFSIR_FONT_SIZE_KEY, tafsirFontSize.toString());
-  }, [tafsirFontSize]);
-
-  useEffect(() => {
-    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory));
-  }, [searchHistory]);
-
-  useEffect(() => {
-    localStorage.setItem(RECITER_KEY, selectedReciter.identifier);
-  }, [selectedReciter]);
-
-  useEffect(() => {
-    localStorage.setItem(TAFSIR_KEY, selectedTafsir.identifier);
-  }, [selectedTafsir]);
-
-  useEffect(() => {
-    localStorage.setItem(THEME_KEY, JSON.stringify(darkMode));
     if (darkMode) document.documentElement.classList.add('dark');
     else document.documentElement.classList.remove('dark');
   }, [darkMode]);
@@ -561,19 +692,45 @@ const App: React.FC = () => {
   const recordAyahProgress = useCallback(
     (ayah: Ayah) => {
       if (!settings.enableBookmarks || !settings.autoSaveLastPosition) return;
+      if (!ayah.juz) return;
+      const ayahsList = juzData?.number === ayah.juz ? juzData.ayahs : null;
+      const idx = ayahsList ? ayahsList.findIndex((a) => a.number === ayah.number) : -1;
+
       setProgress((prev) => {
-        if (!ayah.juz) return prev;
-        const ayahsList = juzData?.number === ayah.juz ? juzData.ayahs : null;
-        const idx = ayahsList ? ayahsList.findIndex((a) => a.number === ayah.number) : -1;
         const existing = prev.juzProgress[ayah.juz];
+        const nextIdx = idx >= 0 ? idx : existing?.lastIndex ?? 0;
+        const nextTotal = ayahsList ? ayahsList.length : existing?.total ?? 0;
+
+        if (authUser && lastSyncedAyahRef.current !== ayah.number) {
+          lastSyncedAyahRef.current = ayah.number;
+          const isCompleted = prev.completedJuzs.includes(ayah.juz);
+          const archivedEntry = prev.archivedJuzs.find((a) => a.juz === ayah.juz);
+          upsertCloudJuzState(
+            authUser.uid,
+            ayah.juz,
+            {
+              completed: isCompleted,
+              completedAt: isCompleted ? Date.now() : 0,
+              archived: Boolean(archivedEntry),
+              archivedAt: archivedEntry?.archivedAt || 0,
+              lastIndex: nextIdx,
+              total: nextTotal,
+              lastAyahNumber: ayah.number,
+              lastSurahName: ayah.surah.name,
+              lastNumberInSurah: ayah.numberInSurah,
+            },
+            'progress'
+          ).catch((err) => console.error('Cloud ayah progress sync error:', err));
+        }
+
         return {
           ...prev,
           lastReadJuz: ayah.juz,
           juzProgress: {
             ...prev.juzProgress,
             [ayah.juz]: {
-              lastIndex: idx >= 0 ? idx : existing?.lastIndex ?? 0,
-              total: ayahsList ? ayahsList.length : existing?.total ?? 0,
+              lastIndex: nextIdx,
+              total: nextTotal,
               lastAyahNumber: ayah.number,
               lastSurahName: ayah.surah.name,
               lastNumberInSurah: ayah.numberInSurah,
@@ -583,68 +740,119 @@ const App: React.FC = () => {
         };
       });
     },
-    [juzData, settings.enableBookmarks, settings.autoSaveLastPosition]
+    [juzData, settings.enableBookmarks, settings.autoSaveLastPosition, authUser]
   );
 
-  const toggleBookmarkForAyah = useCallback((ayah: Ayah) => {
-    const id = `${ayah.juz}:${ayah.number}`;
-    setProgress((prev) => {
-      const exists = prev.bookmarks.some((b) => b.id === id);
-      if (exists) {
-        setBookmarkFeedback('تمت إزالة علامة الوصول');
-        setTimeout(() => setBookmarkFeedback(null), 2000);
+  const toggleBookmarkForAyah = useCallback(
+    (ayah: Ayah) => {
+      const id = `${ayah.juz}:${ayah.number}`;
+      setProgress((prev) => {
+        const exists = prev.bookmarks.some((b) => b.id === id);
+        if (exists) {
+          setBookmarkFeedback('تمت إزالة علامة الوصول');
+          setTimeout(() => setBookmarkFeedback(null), 2000);
+          if (authUser) {
+            deleteCloudBookmark(authUser.uid, ayah.juz, ayah.number).catch((err) =>
+              console.error('Cloud bookmark delete error:', err)
+            );
+          }
+          return {
+            ...prev,
+            bookmarks: prev.bookmarks.filter((b) => b.id !== id),
+          };
+        }
+        const entry: BookmarkEntry = {
+          id,
+          juz: ayah.juz,
+          ayahNumber: ayah.number,
+          numberInSurah: ayah.numberInSurah,
+          surahName: ayah.surah.name,
+          ayahSnippet: ayah.text.slice(0, 90) + (ayah.text.length > 90 ? '...' : ''),
+          savedAt: Date.now(),
+        };
+        setBookmarkFeedback('تم خزن موضع الوصول ✓');
+        setTimeout(() => setBookmarkFeedback(null), 2200);
+        if (authUser) {
+          saveCloudBookmark(authUser.uid, entry).catch((err) =>
+            console.error('Cloud bookmark save error:', err)
+          );
+        }
+        return {
+          ...prev,
+          bookmarks: [entry, ...prev.bookmarks],
+        };
+      });
+    },
+    [authUser]
+  );
+
+  const removeBookmarkById = useCallback(
+    (id: string) => {
+      setProgress((prev) => {
+        const target = prev.bookmarks.find((b) => b.id === id);
+        if (authUser && target) {
+          deleteCloudBookmark(authUser.uid, target.juz, target.ayahNumber).catch((err) =>
+            console.error('Cloud bookmark delete error:', err)
+          );
+        }
         return {
           ...prev,
           bookmarks: prev.bookmarks.filter((b) => b.id !== id),
         };
-      }
-      const entry: BookmarkEntry = {
-        id,
-        juz: ayah.juz,
-        ayahNumber: ayah.number,
-        numberInSurah: ayah.numberInSurah,
-        surahName: ayah.surah.name,
-        ayahSnippet: ayah.text.slice(0, 90) + (ayah.text.length > 90 ? '...' : ''),
-        savedAt: Date.now(),
-      };
-      setBookmarkFeedback('تم خزن موضع الوصول ✓');
-      setTimeout(() => setBookmarkFeedback(null), 2200);
-      return {
-        ...prev,
-        bookmarks: [entry, ...prev.bookmarks],
-      };
-    });
-  }, []);
+      });
+    },
+    [authUser]
+  );
 
-  const removeBookmarkById = useCallback((id: string) => {
-    setProgress((prev) => ({
-      ...prev,
-      bookmarks: prev.bookmarks.filter((b) => b.id !== id),
-    }));
-  }, []);
+  const toggleArchiveJuz = useCallback(
+    (juzNum: number) => {
+      setProgress((prev) => {
+        const exists = prev.archivedJuzs.some((a) => a.juz === juzNum);
+        const isCompleted = prev.completedJuzs.includes(juzNum);
+        const prog = prev.juzProgress[juzNum];
+        const nextArchived = !exists;
+        const now = Date.now();
 
-  const toggleArchiveJuz = useCallback((juzNum: number) => {
-    setProgress((prev) => {
-      const exists = prev.archivedJuzs.some((a) => a.juz === juzNum);
-      if (exists) {
+        if (authUser) {
+          upsertCloudJuzState(
+            authUser.uid,
+            juzNum,
+            {
+              completed: isCompleted,
+              completedAt: isCompleted ? now : 0,
+              archived: nextArchived,
+              archivedAt: nextArchived ? now : 0,
+              lastIndex: prog?.lastIndex ?? 0,
+              total: prog?.total ?? 0,
+              lastAyahNumber: prog?.lastAyahNumber ?? 0,
+              lastSurahName: prog?.lastSurahName ?? '',
+              lastNumberInSurah: prog?.lastNumberInSurah ?? 0,
+            },
+            'status'
+          ).catch((err) => console.error('Cloud archive toggle error:', err));
+        }
+
+        if (exists) {
+          return {
+            ...prev,
+            archivedJuzs: prev.archivedJuzs.filter((a) => a.juz !== juzNum),
+          };
+        }
         return {
           ...prev,
-          archivedJuzs: prev.archivedJuzs.filter((a) => a.juz !== juzNum),
+          archivedJuzs: [
+            {
+              juz: juzNum,
+              archivedAt: now,
+              completedAt: isCompleted ? now : undefined,
+            },
+            ...prev.archivedJuzs,
+          ],
         };
-      }
-      return {
-        ...prev,
-        archivedJuzs: [
-          {
-            juz: juzNum,
-            archivedAt: Date.now(),
-            completedAt: prev.completedJuzs.includes(juzNum) ? Date.now() : undefined,
-          },
-          ...prev.archivedJuzs,
-        ],
-      };
-    });
-  }, []);
+      });
+    },
+    [authUser]
+  );
 
   const scrollToAyah = useCallback(
     (ayahNumber: number, force = false) => {
@@ -1485,25 +1693,164 @@ const App: React.FC = () => {
   const toggleJuzCompleted = (juzNum: number) => {
     setProgress((prev) => {
       const exists = prev.completedJuzs.includes(juzNum);
+      const nextCompleted = !exists;
+      const shouldAutoArchive =
+        nextCompleted &&
+        settings.enableArchive &&
+        settings.autoArchiveOnComplete &&
+        !prev.archivedJuzs.some((a) => a.juz === juzNum);
+      const existingArch = prev.archivedJuzs.find((a) => a.juz === juzNum);
+      const nextArchived = existingArch ? true : shouldAutoArchive;
+      const now = Date.now();
+      const prog = prev.juzProgress[juzNum];
+
+      if (authUser) {
+        upsertCloudJuzState(
+          authUser.uid,
+          juzNum,
+          {
+            completed: nextCompleted,
+            completedAt: nextCompleted ? now : 0,
+            archived: nextArchived,
+            archivedAt: existingArch ? existingArch.archivedAt : shouldAutoArchive ? now : 0,
+            lastIndex: prog?.lastIndex ?? 0,
+            total: prog?.total ?? 0,
+            lastAyahNumber: prog?.lastAyahNumber ?? 0,
+            lastSurahName: prog?.lastSurahName ?? '',
+            lastNumberInSurah: prog?.lastNumberInSurah ?? 0,
+          },
+          'status'
+        ).catch((err) => console.error('Cloud completion sync error:', err));
+      }
+
       if (exists) {
         return {
           ...prev,
           completedJuzs: prev.completedJuzs.filter((id) => id !== juzNum),
         };
       }
-      const shouldAutoArchive =
-        settings.enableArchive &&
-        settings.autoArchiveOnComplete &&
-        !prev.archivedJuzs.some((a) => a.juz === juzNum);
 
       return {
         ...prev,
         completedJuzs: [...prev.completedJuzs, juzNum],
         archivedJuzs: shouldAutoArchive
-          ? [{ juz: juzNum, archivedAt: Date.now(), completedAt: Date.now() }, ...prev.archivedJuzs]
+          ? [{ juz: juzNum, archivedAt: now, completedAt: now }, ...prev.archivedJuzs]
           : prev.archivedJuzs,
       };
     });
+  };
+
+  const handleSignInWithGoogle = async (signupOptions?: SignupOnboardingOptions) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    pendingSignupRef.current = signupOptions ?? null;
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setShowAccountModal(false);
+      setShowAuthPage(false);
+      setShowLandingPage(false);
+    } catch (err: any) {
+      pendingSignupRef.current = null;
+      const code = err?.code as string | undefined;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        setAuthError('المتصفح منع نافذة تسجيل الدخول. يرجى السماح بالنوافذ المنبثقة ثم المحاولة مرة أخرى.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError('هذا النطاق غير مصرح به في إعدادات مصادقة Firebase حالياً.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('تعذر الاتصال بالإنترنت لإتمام تسجيل الدخول عبر Google.');
+      } else {
+        setAuthError('تعذر تسجيل الدخول عبر Google. يرجى المحاولة مرة أخرى.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+      setShowAccountModal(false);
+      setHasEnteredAppAsGuest(false);
+      setShowLandingPage(false);
+      setShowAuthPage(true);
+    } catch {
+      setAuthError('تعذر تسجيل الخروج حالياً.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleContinueAsGuest = (profileId?: string) => {
+    if (profileId && profileId !== activeLocalProfileId) {
+      resetTransientViewForUserSwitch();
+      saveLocalProfilesRegistry(profileId, localProfiles);
+      setActiveLocalProfileId(profileId);
+      const nextBundle = loadLocalScopedBundle(`local_${profileId}`);
+      applyBundleToState(nextBundle);
+      loadedScopeRef.current = `local_${profileId}`;
+    }
+    setHasEnteredAppAsGuest(true);
+    setShowAuthPage(false);
+    setShowLandingPage(false);
+  };
+
+  const handleSelectLocalProfile = (profileId: string) => {
+    if (profileId === activeLocalProfileId) return;
+    resetTransientViewForUserSwitch();
+    saveLocalProfilesRegistry(profileId, localProfiles);
+    setActiveLocalProfileId(profileId);
+    const nextBundle = loadLocalScopedBundle(`local_${profileId}`);
+    applyBundleToState(nextBundle);
+    loadedScopeRef.current = `local_${profileId}`;
+    setShowAccountModal(false);
+  };
+
+  const handleCreateLocalProfile = (name: string) => {
+    const clean = name.trim().slice(0, 32);
+    if (!clean) return;
+    const newProfile: LocalProfile = {
+      id: `reader_${Date.now()}`,
+      name: clean,
+      createdAt: Date.now(),
+    };
+    const nextProfiles = [...localProfiles, newProfile];
+    setLocalProfiles(nextProfiles);
+    saveLocalProfilesRegistry(newProfile.id, nextProfiles);
+    resetTransientViewForUserSwitch();
+    setActiveLocalProfileId(newProfile.id);
+    const freshBundle = createDefaultBundle();
+    saveLocalScopedBundle(`local_${newProfile.id}`, freshBundle);
+    applyBundleToState(freshBundle);
+    loadedScopeRef.current = `local_${newProfile.id}`;
+  };
+
+  const handleCreateLocalProfileAndEnter = (name: string) => {
+    handleCreateLocalProfile(name);
+    setHasEnteredAppAsGuest(true);
+    setShowAuthPage(false);
+    setShowLandingPage(false);
+  };
+
+  const handleDeleteLocalProfile = (profileId: string) => {
+    if (profileId === 'guest_default' || localProfiles.length <= 1) return;
+    const nextProfiles = localProfiles.filter((p) => p.id !== profileId);
+    deleteLocalScopedBundle(`local_${profileId}`);
+    const nextActiveId =
+      activeLocalProfileId === profileId ? nextProfiles[0].id : activeLocalProfileId;
+    setLocalProfiles(nextProfiles);
+    saveLocalProfilesRegistry(nextActiveId, nextProfiles);
+    if (activeLocalProfileId === profileId) {
+      resetTransientViewForUserSwitch();
+      setActiveLocalProfileId(nextActiveId);
+      const nextBundle = loadLocalScopedBundle(`local_${nextActiveId}`);
+      applyBundleToState(nextBundle);
+      loadedScopeRef.current = `local_${nextActiveId}`;
+    }
   };
 
   // Tadabbur Assistant actions
@@ -1573,6 +1920,94 @@ const App: React.FC = () => {
   const currentTafsirText = currentTafsirKey ? tafsirCache[currentTafsirKey] : '';
   const isCurrentJuzCompleted = selectedJuz !== null && progress.completedJuzs.includes(selectedJuz);
 
+  if (!authReady) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+      >
+        <Loader2 className="w-8 h-8 animate-spin text-emerald-700 dark:text-emerald-400" />
+        <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+          جاري التحقق من الحساب...
+        </p>
+      </div>
+    );
+  }
+
+  if (showAuthPage) {
+    return (
+      <AuthPage
+        authUser={authUser}
+        profileDisplayName={cloudDisplayName}
+        authBusy={authBusy}
+        authError={authError}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onSignInWithGoogle={handleSignInWithGoogle}
+        onSignOut={handleSignOut}
+        onContinueAsGuest={handleContinueAsGuest}
+        onCreateLocalProfileAndEnter={handleCreateLocalProfileAndEnter}
+        onReturnToLanding={() => {
+          setShowAuthPage(false);
+          setShowLandingPage(true);
+        }}
+        onReturnToApp={
+          authUser || hasEnteredAppAsGuest
+            ? () => {
+                setShowAuthPage(false);
+                setShowLandingPage(false);
+              }
+            : undefined
+        }
+        localProfiles={localProfiles}
+        activeLocalProfileId={activeLocalProfileId}
+      />
+    );
+  }
+
+  if (showLandingPage) {
+    return (
+      <LandingPage
+        authUser={authUser}
+        profileDisplayName={cloudDisplayName}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onOpenAuth={() => {
+          setShowLandingPage(false);
+          setShowAuthPage(true);
+        }}
+        onEnterApp={() => {
+          if (!authUser) setHasEnteredAppAsGuest(true);
+          setShowLandingPage(false);
+          setShowAuthPage(false);
+        }}
+      />
+    );
+  }
+
+  if (!authUser && !hasEnteredAppAsGuest) {
+    return (
+      <AuthPage
+        authUser={authUser}
+        profileDisplayName={cloudDisplayName}
+        authBusy={authBusy}
+        authError={authError}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onSignInWithGoogle={handleSignInWithGoogle}
+        onSignOut={handleSignOut}
+        onContinueAsGuest={handleContinueAsGuest}
+        onCreateLocalProfileAndEnter={handleCreateLocalProfileAndEnter}
+        onReturnToLanding={() => {
+          setShowAuthPage(false);
+          setShowLandingPage(true);
+        }}
+        localProfiles={localProfiles}
+        activeLocalProfileId={activeLocalProfileId}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 transition-colors">
       <header className="bg-emerald-800 dark:bg-emerald-950 text-white border-b border-emerald-700/40 dark:border-emerald-900 sticky top-0 z-50">
@@ -1582,9 +2017,7 @@ const App: React.FC = () => {
             onClick={() => setViewMode(ViewMode.JuzList)}
             className="flex items-center gap-3 cursor-pointer text-right shrink-0"
           >
-            <span className="bg-white p-2 rounded-full shadow-sm" aria-hidden="true">
-              <BookOpen className="text-emerald-800 w-5 h-5" />
-            </span>
+            <BrandLogo size="sm" />
             <span className="text-xl font-bold whitespace-nowrap">مصحف الأجزاء</span>
           </button>
 
@@ -1742,6 +2175,40 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!authUser && (
+              <button
+                type="button"
+                onClick={() => setShowAuthPage(true)}
+                className="px-3 py-2 rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+                title="تسجيل الدخول أو إنشاء حساب بحساب Google"
+              >
+                <LogIn size={15} />
+                <span className="whitespace-nowrap">تسجيل الدخول</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAccountModal(true)}
+              className="px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+              title="حسابات القراء وعزل البيانات"
+              aria-label="الحسابات"
+            >
+              {authUser?.photoURL ? (
+                <img
+                  src={authUser.photoURL}
+                  alt={cloudDisplayName || authUser.displayName || 'المستخدم'}
+                  className="w-4 h-4 rounded-full"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <Users size={16} />
+              )}
+              <span className="hidden md:inline max-w-[110px] truncate">
+                {authUser
+                  ? (cloudDisplayName || authUser.displayName)?.split(' ')[0] || 'حسابي'
+                  : localProfiles.find((p) => p.id === activeLocalProfileId)?.name || 'الحسابات'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setShowAssistant((prev) => !prev)}
@@ -3246,21 +3713,73 @@ const App: React.FC = () => {
         bookmarksCount={progress.bookmarks.length}
         archivedCount={progress.archivedJuzs.length}
         completedCount={progress.completedJuzs.length}
-        onClearBookmarks={() =>
-          setProgress((prev) => ({ ...prev, bookmarks: [] }))
-        }
-        onClearArchive={() =>
-          setProgress((prev) => ({ ...prev, archivedJuzs: [] }))
-        }
-        onResetAllProgress={() =>
-          setProgress({
-            completedJuzs: [],
-            lastReadJuz: null,
-            juzProgress: {},
-            bookmarks: [],
-            archivedJuzs: [],
-          })
-        }
+        onClearBookmarks={() => {
+          if (authUser) {
+            clearAllCloudBookmarks(authUser.uid, progress.bookmarks).catch((err) =>
+              console.error('Cloud clear bookmarks error:', err)
+            );
+          }
+          setProgress((prev) => ({ ...prev, bookmarks: [] }));
+        }}
+        onClearArchive={() => {
+          if (authUser) {
+            progress.archivedJuzs.forEach((entry) => {
+              const isCompleted = progress.completedJuzs.includes(entry.juz);
+              const prog = progress.juzProgress[entry.juz];
+              upsertCloudJuzState(
+                authUser.uid,
+                entry.juz,
+                {
+                  completed: isCompleted,
+                  completedAt: isCompleted ? Date.now() : 0,
+                  archived: false,
+                  archivedAt: 0,
+                  lastIndex: prog?.lastIndex ?? 0,
+                  total: prog?.total ?? 0,
+                  lastAyahNumber: prog?.lastAyahNumber ?? 0,
+                  lastSurahName: prog?.lastSurahName ?? '',
+                  lastNumberInSurah: prog?.lastNumberInSurah ?? 0,
+                },
+                'status'
+              ).catch((err) => console.error('Cloud clear archive error:', err));
+            });
+          }
+          setProgress((prev) => ({ ...prev, archivedJuzs: [] }));
+        }}
+        onResetAllProgress={() => {
+          const empty = createEmptyProgress();
+          if (authUser) {
+            resetAllCloudUserProgress(authUser.uid, {
+              progress: empty,
+              settings,
+              darkMode,
+              fontSize,
+              tafsirFontSize,
+              reciterId: selectedReciter.identifier,
+              tafsirId: selectedTafsir.identifier,
+              playbackSpeed,
+              searchHistory,
+            }).catch((err) => console.error('Cloud reset progress error:', err));
+          }
+          setProgress(empty);
+        }}
+      />
+
+      <AccountModal
+        isOpen={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+        authUser={authUser}
+        profileDisplayName={cloudDisplayName}
+        authBusy={authBusy}
+        authError={authError}
+        onSignInWithGoogle={() => handleSignInWithGoogle()}
+        onSignOut={handleSignOut}
+        onOpenAuthPage={() => setShowAuthPage(true)}
+        localProfiles={localProfiles}
+        activeLocalProfileId={activeLocalProfileId}
+        onSelectLocalProfile={handleSelectLocalProfile}
+        onCreateLocalProfile={handleCreateLocalProfile}
+        onDeleteLocalProfile={handleDeleteLocalProfile}
       />
     </div>
   );

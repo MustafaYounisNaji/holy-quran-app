@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidJuzNumber(num) {
+      return (num is int || num is float) && num >= 1 && num <= 30;
+    }
+
+    function isValidAyahNumber(num) {
+      return (num is int || num is float) && num >= 1 && num <= 6236;
+    }
+
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 200
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'lastReadJuz', 'enableBookmarks', 'autoSaveLastPosition',
+          'enableArchive', 'autoArchiveOnComplete', 'enableCompletionColor',
+          'completionColor', 'autoScrollToAyah', 'showProgressBars',
+          'darkMode', 'fontSize', 'tafsirFontSize', 'reciterId',
+          'tafsirId', 'playbackSpeed', 'searchHistory', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'lastReadJuz', 'enableBookmarks', 'autoSaveLastPosition',
+          'enableArchive', 'autoArchiveOnComplete', 'enableCompletionColor',
+          'completionColor', 'autoScrollToAyah', 'showProgressBars',
+          'darkMode', 'fontSize', 'tafsirFontSize', 'reciterId',
+          'tafsirId', 'playbackSpeed', 'searchHistory', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (data.lastReadJuz is int || data.lastReadJuz is float)
+        && data.lastReadJuz >= 0 && data.lastReadJuz <= 30
+        && data.enableBookmarks is bool
+        && data.autoSaveLastPosition is bool
+        && data.enableArchive is bool
+        && data.autoArchiveOnComplete is bool
+        && data.enableCompletionColor is bool
+        && data.completionColor is string
+        && data.completionColor.size() <= 20
+        && data.completionColor in ['emerald', 'amber', 'teal', 'indigo']
+        && data.autoScrollToAyah is bool
+        && data.showProgressBars is bool
+        && data.darkMode is bool
+        && (data.fontSize is int || data.fontSize is float)
+        && data.fontSize >= 18 && data.fontSize <= 64
+        && (data.tafsirFontSize is int || data.tafsirFontSize is float)
+        && data.tafsirFontSize >= 13 && data.tafsirFontSize <= 34
+        && data.reciterId is string && data.reciterId.size() >= 1 && data.reciterId.size() <= 64
+        && data.tafsirId is string && data.tafsirId.size() >= 1 && data.tafsirId.size() <= 64
+        && (data.playbackSpeed is int || data.playbackSpeed is float)
+        && data.playbackSpeed >= 0.5 && data.playbackSpeed <= 2.5
+        && data.searchHistory is list
+        && data.searchHistory.size() <= 6
+        && (data.searchHistory.size() == 0 || (data.searchHistory[0] is string && data.searchHistory[0].size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJuzState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'juz', 'completed', 'archived', 'archivedAt', 'completedAt',
+          'lastIndex', 'total', 'lastAyahNumber', 'lastSurahName',
+          'lastNumberInSurah', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'juz', 'completed', 'archived', 'archivedAt', 'completedAt',
+          'lastIndex', 'total', 'lastAyahNumber', 'lastSurahName',
+          'lastNumberInSurah', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidJuzNumber(data.juz)
+        && data.completed is bool
+        && data.archived is bool
+        && (data.archivedAt is int || data.archivedAt is float) && data.archivedAt >= 0
+        && (data.completedAt is int || data.completedAt is float) && data.completedAt >= 0
+        && (data.lastIndex is int || data.lastIndex is float) && data.lastIndex >= 0 && data.lastIndex <= 1000
+        && (data.total is int || data.total is float) && data.total >= 0 && data.total <= 1000
+        && (data.lastAyahNumber is int || data.lastAyahNumber is float) && data.lastAyahNumber >= 0 && data.lastAyahNumber <= 6236
+        && data.lastSurahName is string && data.lastSurahName.size() <= 80
+        && (data.lastNumberInSurah is int || data.lastNumberInSurah is float) && data.lastNumberInSurah >= 0 && data.lastNumberInSurah <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'juz', 'ayahNumber', 'numberInSurah',
+          'surahName', 'ayahSnippet', 'savedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'juz', 'ayahNumber', 'numberInSurah',
+          'surahName', 'ayahSnippet', 'savedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidJuzNumber(data.juz)
+        && isValidAyahNumber(data.ayahNumber)
+        && (data.numberInSurah is int || data.numberInSurah is float)
+        && data.numberInSurah >= 1 && data.numberInSurah <= 300
+        && data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 80
+        && data.ayahSnippet is string && data.ayahSnippet.size() >= 1 && data.ayahSnippet.size() <= 200
+        && (data.savedAt is int || data.savedAt is float) && data.savedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && docId == 'profile' && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isValidId(docId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(docId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(docId) && docId == 'profile' && isOwner(userId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isValidId(userId) && isValidId(prefId) && prefId == 'main' && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isValidId(prefId)
+        && prefId == 'main'
+        && isOwner(userId)
+        && isValidPreferences(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(prefId)
+        && prefId == 'main'
+        && isOwner(userId)
+        && isValidPreferences(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'enableBookmarks', 'autoSaveLastPosition', 'enableArchive',
+            'autoArchiveOnComplete', 'enableCompletionColor', 'completionColor',
+            'autoScrollToAyah', 'showProgressBars', 'darkMode',
+            'fontSize', 'tafsirFontSize', 'reciterId', 'tafsirId',
+            'playbackSpeed', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lastReadJuz', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['searchHistory', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastReadJuz', 'enableBookmarks', 'autoSaveLastPosition', 'enableArchive',
+            'autoArchiveOnComplete', 'enableCompletionColor', 'completionColor',
+            'autoScrollToAyah', 'showProgressBars', 'darkMode',
+            'fontSize', 'tafsirFontSize', 'reciterId', 'tafsirId',
+            'playbackSpeed', 'searchHistory', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && isValidId(prefId) && prefId == 'main' && isOwner(userId);
+    }
+
+    match /users/{userId}/juzStates/{juzId} {
+      allow get: if isValidId(userId) && isValidId(juzId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(juzId)
+        && isOwner(userId)
+        && isValidJuzState(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(juzId)
+        && isOwner(userId)
+        && isValidJuzState(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().juz == existing().juz
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastIndex', 'total', 'lastAyahNumber', 'lastSurahName', 'lastNumberInSurah', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'archived', 'archivedAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'archivedAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt'])
+        );
+      allow delete: if isValidId(userId) && isValidId(juzId) && isOwner(userId);
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(bookmarkId)
+        && isOwner(userId)
+        && isValidBookmark(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(bookmarkId)
+        && isOwner(userId)
+        && isValidBookmark(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().juz == existing().juz
+        && incoming().ayahNumber == existing().ayahNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['savedAt', 'ayahSnippet', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+    }
+  }
+}

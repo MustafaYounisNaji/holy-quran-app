@@ -85,3 +85,9 @@ export interface UserProgress {
 }
 
 export type RepeatMode = 'none' | 'single' | 'juz';
+
+export interface SignupOnboardingOptions {
+  displayName?: string;
+  reciterId?: string;
+  completionColor?: CompletionColor;
+}
