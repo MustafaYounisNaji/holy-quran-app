@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { fetchShiaTafsir } from './api/tafsir';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +17,23 @@ async function startServer() {
   const port = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/tafsir', async (req, res) => {
+    try {
+      const tafsirId = Number(req.query.tafsirId);
+      const surah = Number(req.query.surah);
+      const ayah = Number(req.query.ayah);
+      const page = Number(req.query.page || '1');
+
+      const result = await fetchShiaTafsir({ tafsirId, surah, ayah, page });
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.json(result);
+    } catch (error: any) {
+      const message = typeof error?.message === 'string' ? error.message : 'تعذر تحميل التفسير';
+      const isValidation = message.includes('غير مدعوم') || message.includes('غير صالح');
+      return res.status(isValidation ? 400 : 502).json({ error: message });
+    }
+  });
 
   app.post('/api/tadabbur', async (req, res) => {
     try {

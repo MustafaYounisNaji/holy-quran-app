@@ -44,6 +44,7 @@ import {
   Sliders,
   Users,
   LogIn,
+  BookOpen,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
@@ -80,14 +81,16 @@ import { BrandLogo } from './components/BrandLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   fetchJuz,
-  fetchAyahTafsir,
+  fetchAyahTafsirPage,
   getAudioUrls,
   searchQuran,
   SearchResult,
   normalizeArabic,
   fetchAyahByReference,
   prefetchSearchIndex,
+  searchSurahs,
 } from './services/quranService';
+import { SURAHS } from './data/surahs';
 import {
   clearAllCloudBookmarks,
   clearCloudTracker,
@@ -326,7 +329,11 @@ const App: React.FC = () => {
 
   const [activeAyah, setActiveAyah] = useState<Ayah | null>(null);
   const [tafsirCache, setTafsirCache] = useState<Record<string, string>>({});
+  const [tafsirMetaCache, setTafsirMetaCache] = useState<
+    Record<string, { page: number; totalPages: number }>
+  >({});
   const [tafsirLoading, setTafsirLoading] = useState(false);
+  const [tafsirLoadingMore, setTafsirLoadingMore] = useState(false);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -434,7 +441,8 @@ const App: React.FC = () => {
 
   const [settings, setSettings] = useState<AppSettings>(() => initialBundleRef.current.settings);
   const [showSettings, setShowSettings] = useState(false);
-  const [juzListTab, setJuzListTab] = useState<'active' | 'archive' | 'bookmarks'>('active');
+  const [juzListTab, setJuzListTab] = useState<'active' | 'surahs' | 'archive' | 'bookmarks'>('active');
+  const [surahFilterQuery, setSurahFilterQuery] = useState('');
   const [bookmarkFeedback, setBookmarkFeedback] = useState<string | null>(null);
 
   const [progress, setProgress] = useState<UserProgress>(() => initialBundleRef.current.progress);
@@ -1671,21 +1679,36 @@ const App: React.FC = () => {
   };
 
   const loadTafsirForAyah = useCallback(
-    async (ayah: Ayah, tafsir: Tafsir) => {
+    async (ayah: Ayah, tafsir: Tafsir, targetPage = 1) => {
       const cacheKey = `${tafsir.identifier}:${ayah.number}`;
-      if (tafsirCache[cacheKey]) {
+      if (targetPage === 1 && tafsirCache[cacheKey]) {
         setTafsirError(null);
         return;
       }
-      setTafsirLoading(true);
+      if (targetPage > 1) {
+        setTafsirLoadingMore(true);
+      } else {
+        setTafsirLoading(true);
+      }
       setTafsirError(null);
       try {
-        const text = await fetchAyahTafsir(ayah, tafsir);
-        setTafsirCache((prev) => ({ ...prev, [cacheKey]: text }));
+        const result = await fetchAyahTafsirPage(ayah, tafsir, targetPage);
+        setTafsirCache((prev) => ({
+          ...prev,
+          [cacheKey]:
+            targetPage > 1 && prev[cacheKey]
+              ? `${prev[cacheKey]}\n\n${result.text}`
+              : result.text,
+        }));
+        setTafsirMetaCache((prev) => ({
+          ...prev,
+          [cacheKey]: { page: result.page, totalPages: result.totalPages },
+        }));
       } catch {
         setTafsirError('تعذر تحميل التفسير لهذه الآية.');
       } finally {
         setTafsirLoading(false);
+        setTafsirLoadingMore(false);
       }
     },
     [tafsirCache]
@@ -2002,7 +2025,10 @@ const App: React.FC = () => {
   const speedOptions = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const currentTafsirKey = activeAyah ? `${selectedTafsir.identifier}:${activeAyah.number}` : '';
   const currentTafsirText = currentTafsirKey ? tafsirCache[currentTafsirKey] : '';
+  const currentTafsirMeta = currentTafsirKey ? tafsirMetaCache[currentTafsirKey] : undefined;
   const isCurrentJuzCompleted = selectedJuz !== null && progress.completedJuzs.includes(selectedJuz);
+  const matchedHeaderSurahs = searchQuery.trim() ? searchSurahs(searchQuery).slice(0, 6) : [];
+  const filteredBrowseSurahs = surahFilterQuery.trim() ? searchSurahs(surahFilterQuery) : SURAHS;
 
   if (!authReady) {
     return (
@@ -2109,7 +2135,7 @@ const App: React.FC = () => {
             <div className="relative">
               <input
                 type="text"
-                placeholder="ابحث عن كلمة أو مرجع آية (مثلاً 2:255)..."
+                placeholder="ابحث عن سورة أو كلمة أو مرجع آية (2:255)..."
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -2151,7 +2177,7 @@ const App: React.FC = () => {
 
             {showResults && (
               <div className="absolute top-full left-0 right-0 mt-2 rounded-2xl shadow-2xl border overflow-hidden z-[100] bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
-                {normalizeArabic(searchQuery).length < 2 ? (
+                {normalizeArabic(searchQuery).length < 2 && matchedHeaderSurahs.length === 0 ? (
                   <div className="p-4">
                     <div className="flex items-center justify-between mb-3">
                       <span className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -2221,6 +2247,37 @@ const App: React.FC = () => {
                       </button>
                     </div>
                     <div className="max-h-[60vh] overflow-y-auto custom-scrollbar">
+                      {matchedHeaderSurahs.length > 0 && (
+                        <div className="border-b border-slate-200 dark:border-slate-700 bg-emerald-50/50 dark:bg-emerald-950/20">
+                          <div className="px-4 py-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 border-b border-emerald-100 dark:border-emerald-900/40">
+                            <BookOpen size={13} />
+                            <span>السور المطابقة</span>
+                          </div>
+                          {matchedHeaderSurahs.map((surah) => (
+                            <button
+                              key={`surah-${surah.number}`}
+                              type="button"
+                              onClick={() => {
+                                setShowResults(false);
+                                jumpToTargetAyah(surah.startJuz, surah.startAyahNumber);
+                              }}
+                              className="w-full text-right px-4 py-2.5 border-b last:border-0 border-emerald-100/70 dark:border-emerald-900/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 transition-colors flex flex-wrap items-center justify-between gap-2 sm:gap-3"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-7 h-7 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center justify-center tabular-nums shrink-0">
+                                  {surah.number}
+                                </span>
+                                <span className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                  {surah.name}
+                                </span>
+                              </div>
+                              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap shrink-0">
+                                {surah.revelationType} · {surah.ayahCount} آية · الجزء {surah.startJuz}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       {isSearching && searchResults.length === 0 ? (
                         <div className="p-8 text-center text-slate-500 dark:text-slate-400 flex flex-col items-center gap-2">
                           <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
@@ -2245,12 +2302,12 @@ const App: React.FC = () => {
                             </p>
                           </button>
                         ))
-                      ) : (
+                      ) : matchedHeaderSurahs.length === 0 ? (
                         <div className="p-10 text-center text-slate-500 dark:text-slate-400">
                           <SearchIcon className="w-10 h-10 mx-auto mb-3 opacity-30" />
                           <p className="text-sm font-medium">لم يتم العثور على نتائج مطابقة</p>
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   </>
                 )}
@@ -2359,10 +2416,10 @@ const App: React.FC = () => {
               )}
               <div className="px-3 py-2 md:p-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2 shrink-0">
                 <div className="flex flex-col min-w-0">
-                  <h3 className="text-sm md:text-base font-bold text-emerald-800 dark:text-emerald-400 truncate">
+                  <h3 className="text-sm md:text-base font-bold text-emerald-800 dark:text-emerald-400 leading-snug">
                     {activeAyah.surah.name}
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                     الآية {activeAyah.numberInSurah} · الجزء {activeAyah.juz}
                   </span>
                 </div>
@@ -3037,42 +3094,36 @@ const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div
-                  className="hidden md:block p-4 rounded-2xl border quran-text leading-[2.1] bg-emerald-50/70 dark:bg-emerald-950/20 text-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/50"
-                  style={{ fontSize: `${Math.min(44, Math.max(18, Math.round(fontSize * 0.8)))}px` }}
-                >
-                  <span
-                    className={
-                      hideTextForTesting && !revealedAyahs.includes(activeAyah.number)
-                        ? 'blur-[6px] select-none hover:blur-none transition-all duration-200'
-                        : ''
-                    }
-                  >
-                    {activeAyah.text}
-                  </span>
-                </div>
-
                 <div className="space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
                     <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300">التدبر والتفسير</h4>
                     <select
                       aria-label="اختر التفسير"
-                      className="text-xs p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700"
+                      className="text-xs p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 max-w-[195px]"
                       value={selectedTafsir.identifier}
                       onChange={(e) => {
                         const t = TAFSIR_OPTIONS.find((taf) => taf.identifier === e.target.value);
                         if (t) setSelectedTafsir(t);
                       }}
                     >
-                      {TAFSIR_OPTIONS.map((t) => (
-                        <option key={t.identifier} value={t.identifier}>
-                          {t.name}
-                        </option>
-                      ))}
+                      <optgroup label="التفاسير العامة">
+                        {TAFSIR_OPTIONS.filter((t) => t.tradition !== 'shia').map((t) => (
+                          <option key={t.identifier} value={t.identifier}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="تفاسير مدرسة أهل البيت (ع)">
+                        {TAFSIR_OPTIONS.filter((t) => t.tradition === 'shia').map((t) => (
+                          <option key={t.identifier} value={t.identifier}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                   </div>
 
-                  <div className="p-4 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 rounded-2xl">
+                  <div className="p-4 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 rounded-2xl space-y-3">
                     {tafsirError ? (
                       <div className="flex items-center justify-between text-xs text-red-700 dark:text-red-400">
                         <span>{tafsirError}</span>
@@ -3087,12 +3138,32 @@ const App: React.FC = () => {
                     ) : tafsirLoading && !currentTafsirText ? (
                       <p className="text-sm text-slate-500 dark:text-slate-400">جاري تحميل التفسير...</p>
                     ) : (
-                      <p
-                        className="leading-relaxed font-medium text-slate-800 dark:text-slate-200 whitespace-pre-line"
-                        style={{ fontSize: `${tafsirFontSize}px` }}
-                      >
-                        {currentTafsirText || 'جاري تحميل التفسير...'}
-                      </p>
+                      <>
+                        <p
+                          className="leading-relaxed font-medium text-slate-800 dark:text-slate-200 whitespace-pre-line"
+                          style={{ fontSize: `${tafsirFontSize}px` }}
+                        >
+                          {currentTafsirText || 'جاري تحميل التفسير...'}
+                        </p>
+                        {currentTafsirMeta && currentTafsirMeta.page < currentTafsirMeta.totalPages && (
+                          <button
+                            type="button"
+                            disabled={tafsirLoadingMore}
+                            onClick={() =>
+                              loadTafsirForAyah(
+                                activeAyah,
+                                selectedTafsir,
+                                currentTafsirMeta.page + 1
+                              )
+                            }
+                            className="w-full py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold transition-colors disabled:opacity-60"
+                          >
+                            {tafsirLoadingMore
+                              ? 'جاري تحميل بقية التفسير...'
+                              : `عرض بقية التفسير (${currentTafsirMeta.page} من ${currentTafsirMeta.totalPages})`}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -3185,64 +3256,150 @@ const App: React.FC = () => {
                   </button>
                 )}
 
-                {/* Navigation Tabs for Active Juzs / Archive / Saved Bookmarks */}
-                {(settings.enableArchive || settings.enableBookmarks) && (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="inline-flex p-1 bg-slate-200/80 dark:bg-slate-800 rounded-2xl">
+                {/* Navigation Tabs for Active Juzs / Surahs / Archive / Saved Bookmarks */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex flex-wrap p-1 bg-slate-200/80 dark:bg-slate-800 rounded-2xl gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setJuzListTab('active')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+                        juzListTab === 'active'
+                          ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      الأجزاء (
+                      {settings.enableArchive
+                        ? 30 - progress.archivedJuzs.length
+                        : 30}
+                      )
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setJuzListTab('surahs')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                        juzListTab === 'surahs'
+                          ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      <BookOpen size={13} />
+                      <span>السور (114)</span>
+                    </button>
+
+                    {settings.enableBookmarks && (
                       <button
                         type="button"
-                        onClick={() => setJuzListTab('active')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-                          juzListTab === 'active'
+                        onClick={() => setJuzListTab('bookmarks')}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                          juzListTab === 'bookmarks'
+                            ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                        }`}
+                      >
+                        <Bookmark size={13} />
+                        <span>علامات الوصول ({progress.bookmarks.length})</span>
+                      </button>
+                    )}
+
+                    {settings.enableArchive && (
+                      <button
+                        type="button"
+                        onClick={() => setJuzListTab('archive')}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                          juzListTab === 'archive'
                             ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                         }`}
                       >
-                        الأجزاء (
-                        {settings.enableArchive
-                          ? 30 - progress.archivedJuzs.length
-                          : 30}
-                        )
+                        <Archive size={13} />
+                        <span>الأرشيف ({progress.archivedJuzs.length})</span>
                       </button>
-
-                      {settings.enableBookmarks && (
-                        <button
-                          type="button"
-                          onClick={() => setJuzListTab('bookmarks')}
-                          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                            juzListTab === 'bookmarks'
-                              ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                          }`}
-                        >
-                          <Bookmark size={13} />
-                          <span>علامات الوصول ({progress.bookmarks.length})</span>
-                        </button>
-                      )}
-
-                      {settings.enableArchive && (
-                        <button
-                          type="button"
-                          onClick={() => setJuzListTab('archive')}
-                          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                            juzListTab === 'archive'
-                              ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                          }`}
-                        >
-                          <Archive size={13} />
-                          <span>الأرشيف ({progress.archivedJuzs.length})</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                      المكتمل: {progress.completedJuzs.length} من 30 جزءاً
-                    </div>
+                    )}
                   </div>
-                )}
 
-                {juzListTab === 'bookmarks' && settings.enableBookmarks ? (
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    المكتمل: {progress.completedJuzs.length} من 30 جزءاً
+                  </div>
+                </div>
+
+                {juzListTab === 'surahs' ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="relative flex-1 max-w-md">
+                        <input
+                          type="text"
+                          value={surahFilterQuery}
+                          onChange={(e) => setSurahFilterQuery(e.target.value)}
+                          placeholder="ابحث باسم السورة أو رقمها (مثلاً: الكهف أو 18)..."
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl py-2.5 pr-10 pl-9 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          dir="rtl"
+                          aria-label="بحث عن سورة"
+                        />
+                        <SearchIcon
+                          className="absolute right-3.5 top-3 text-slate-400 w-4 h-4 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        {surahFilterQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSurahFilterQuery('')}
+                            className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            aria-label="مسح بحث السورة"
+                          >
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                        {surahFilterQuery.trim()
+                          ? `النتائج: ${filteredBrowseSurahs.length} من 114 سورة`
+                          : 'جميع سور القرآن الكريم (114 سورة)'}
+                      </span>
+                    </div>
+
+                    {filteredBrowseSurahs.length === 0 ? (
+                      <div className="p-10 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-2">
+                        <BookOpen className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700" />
+                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                          لم يتم العثور على سورة مطابقة
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          جرّب كتابة اسم السورة دون تشكيل أو رقمها من 1 إلى 114
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {filteredBrowseSurahs.map((surah) => (
+                          <button
+                            key={surah.number}
+                            type="button"
+                            onClick={() => jumpToTargetAyah(surah.startJuz, surah.startAyahNumber)}
+                            className="p-4 rounded-2xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 transition-colors flex flex-col justify-between gap-3 text-right group"
+                          >
+                            <div className="flex items-center gap-3 w-full">
+                              <span className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-bold text-sm flex items-center justify-center tabular-nums shrink-0 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
+                                {surah.number}
+                              </span>
+                              <span className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                {surah.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 w-full">
+                              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+                                {surah.revelationType} · {surah.ayahCount} آية
+                              </span>
+                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                                الجزء {surah.startJuz}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : juzListTab === 'bookmarks' && settings.enableBookmarks ? (
                   progress.bookmarks.length === 0 ? (
                     <div className="p-12 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
                       <Bookmark className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700" />

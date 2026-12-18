@@ -1,4 +1,5 @@
 import { Ayah, JuzData, Reciter, Tafsir } from '../types';
+import { SURAHS, SurahMeta } from '../data/surahs';
 
 const BASE_URL = 'https://api.alquran.cloud/v1';
 const TAFSIR_CDN_URL = 'https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir';
@@ -105,7 +106,39 @@ export const fetchJuz = async (juzNumber: number): Promise<JuzData> => {
   throw new Error('فشل تحميل بيانات الجزء');
 };
 
-export const fetchAyahTafsir = async (ayah: Ayah, tafsir: Tafsir): Promise<string> => {
+export interface TafsirPageResult {
+  text: string;
+  page: number;
+  totalPages: number;
+}
+
+export const fetchAyahTafsirPage = async (
+  ayah: Ayah,
+  tafsir: Tafsir,
+  page = 1
+): Promise<TafsirPageResult> => {
+  if (tafsir.source === 'shia' && tafsir.altafsirId) {
+    const params = new URLSearchParams({
+      tafsirId: String(tafsir.altafsirId),
+      surah: String(ayah.surah.number),
+      ayah: String(ayah.numberInSurah),
+      page: String(page),
+    });
+    const response = await fetch(`/api/tafsir?${params.toString()}`);
+    if (!response.ok) {
+      throw new Error('تعذر تحميل التفسير');
+    }
+    const data = (await response.json()) as Partial<TafsirPageResult>;
+    if (data?.text) {
+      return {
+        text: data.text,
+        page: typeof data.page === 'number' ? data.page : page,
+        totalPages: typeof data.totalPages === 'number' ? data.totalPages : 1,
+      };
+    }
+    throw new Error('لم يتم العثور على التفسير لهذه الآية');
+  }
+
   if (tafsir.source === 'spa5k' && tafsir.slug) {
     try {
       const response = await fetch(
@@ -113,7 +146,9 @@ export const fetchAyahTafsir = async (ayah: Ayah, tafsir: Tafsir): Promise<strin
       );
       if (response.ok) {
         const data = await response.json();
-        if (data?.text) return data.text;
+        if (data?.text) {
+          return { text: data.text, page: 1, totalPages: 1 };
+        }
       }
     } catch {
       // Fall through to Al-Quran Cloud fallback below
@@ -127,9 +162,14 @@ export const fetchAyahTafsir = async (ayah: Ayah, tafsir: Tafsir): Promise<strin
   }
   const data = await response.json();
   if (data.code === 200 && data.data?.text) {
-    return data.data.text;
+    return { text: data.data.text, page: 1, totalPages: 1 };
   }
   throw new Error('لم يتم العثور على التفسير لهذه الآية');
+};
+
+export const fetchAyahTafsir = async (ayah: Ayah, tafsir: Tafsir): Promise<string> => {
+  const result = await fetchAyahTafsirPage(ayah, tafsir, 1);
+  return result.text;
 };
 
 export const fetchAyahByReference = async (reference: string): Promise<SearchResult | null> => {
@@ -208,6 +248,50 @@ export const searchQuran = async (keyword: string): Promise<SearchResult[]> => {
     }
     return [];
   }
+};
+
+export const searchSurahs = (keyword: string): SurahMeta[] => {
+  const trimmed = keyword.trim();
+  if (!trimmed) return SURAHS;
+
+  const numericMatch = trimmed.match(/^\d{1,3}$/);
+  if (numericMatch) {
+    const num = Number(numericMatch[0]);
+    const exactByNum = SURAHS.filter((s) => s.number === num);
+    if (exactByNum.length > 0) return exactByNum;
+  }
+
+  let normalizedQuery = normalizeArabic(trimmed).replace(/^سوره\s+/, '').trim();
+  if (!normalizedQuery) return SURAHS;
+
+  const lowerLatin = trimmed.toLowerCase();
+  const exact: SurahMeta[] = [];
+  const startsWith: SurahMeta[] = [];
+  const includes: SurahMeta[] = [];
+
+  for (const surah of SURAHS) {
+    const normFull = normalizeArabic(surah.name);
+    const normShort = normFull.replace(/^سوره\s+/, '').trim();
+    const eng = surah.englishName.toLowerCase();
+
+    if (normShort === normalizedQuery || normFull === normalizedQuery || eng === lowerLatin) {
+      exact.push(surah);
+    } else if (
+      normShort.startsWith(normalizedQuery) ||
+      normFull.startsWith(normalizedQuery) ||
+      eng.startsWith(lowerLatin)
+    ) {
+      startsWith.push(surah);
+    } else if (
+      normShort.includes(normalizedQuery) ||
+      normFull.includes(normalizedQuery) ||
+      eng.includes(lowerLatin)
+    ) {
+      includes.push(surah);
+    }
+  }
+
+  return [...exact, ...startsWith, ...includes];
 };
 
 const pad3 = (num: number): string => String(num).padStart(3, '0');

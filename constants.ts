@@ -69,6 +69,21 @@ export const RECITERS: Reciter[] = [
     everyayahFolder: 'Husary_128kbps',
     islamicNetworkBitrate: 128,
   },
+  {
+    identifier: 'ar.parhizgar',
+    name: 'شهريار برهيزكار',
+    englishName: 'Shahriar Parhizgar',
+    everyayahFolder: 'Parhizgar_48kbps',
+    islamicNetworkBitrate: 48,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.karimmansoori',
+    name: 'كريم منصوري',
+    englishName: 'Karim Mansoori',
+    everyayahFolder: 'Karim_Mansoori_40kbps',
+    tradition: 'shia',
+  },
 ];
 
 export const TAFSIR_OPTIONS: Tafsir[] = [
@@ -78,6 +93,48 @@ export const TAFSIR_OPTIONS: Tafsir[] = [
   { identifier: 'ar.jalalayn', name: 'تفسير الجلالين', source: 'alquran' },
   { identifier: 'ar.qurtubi', name: 'تفسير القرطبي', source: 'alquran' },
   { identifier: 'ar.baghawi', name: 'تفسير البغوي', source: 'alquran' },
+  {
+    identifier: 'ar.mizan',
+    name: 'تفسير الميزان (الطباطبائي)',
+    source: 'shia',
+    altafsirId: 56,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.majma',
+    name: 'مجمع البيان (الطبرسي)',
+    source: 'shia',
+    altafsirId: 3,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.tibyan',
+    name: 'التبيان في تفسير القرآن (الطوسي)',
+    source: 'shia',
+    altafsirId: 39,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.safi',
+    name: 'تفسير الصافي (الفيض الكاشاني)',
+    source: 'shia',
+    altafsirId: 41,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.burhan',
+    name: 'تفسير البرهان (البحراني)',
+    source: 'shia',
+    altafsirId: 110,
+    tradition: 'shia',
+  },
+  {
+    identifier: 'ar.qummi',
+    name: 'تفسير القمي (علي بن إبراهيم)',
+    source: 'shia',
+    altafsirId: 38,
+    tradition: 'shia',
+  },
 ];
 
 export const JUZ_NUMBERS = Array.from({ length: 30 }, (_, i) => i + 1);

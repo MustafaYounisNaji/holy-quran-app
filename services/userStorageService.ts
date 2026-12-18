@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { RECITERS, TAFSIR_OPTIONS } from '../constants';
@@ -420,7 +421,9 @@ export const loadCloudUserBundle = async (
   const juzColPath = `users/${uid}/juzStates`;
   let juzDocsSnap;
   try {
-    juzDocsSnap = await getDocs(query(collection(db, 'users', uid, 'juzStates'), limit(30)));
+    juzDocsSnap = await getDocs(
+      query(collection(db, 'users', uid, 'juzStates'), where('ownerId', '==', uid), limit(30))
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, juzColPath);
   }
@@ -464,7 +467,9 @@ export const loadCloudUserBundle = async (
   const bmColPath = `users/${uid}/bookmarks`;
   let bmDocsSnap;
   try {
-    bmDocsSnap = await getDocs(query(collection(db, 'users', uid, 'bookmarks'), limit(100)));
+    bmDocsSnap = await getDocs(
+      query(collection(db, 'users', uid, 'bookmarks'), where('ownerId', '==', uid), limit(100))
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, bmColPath);
   }
@@ -712,13 +717,24 @@ export const resetAllCloudUserProgress = async (
   bundle: ScopedUserBundle
 ): Promise<void> => {
   const tracker = getTracker(uid);
+  const juzColPath = `users/${uid}/juzStates`;
+  const bmColPath = `users/${uid}/bookmarks`;
   const juzCol = collection(db, 'users', uid, 'juzStates');
   const bmCol = collection(db, 'users', uid, 'bookmarks');
 
-  const [juzSnap, bmSnap] = await Promise.all([
-    getDocs(query(juzCol, limit(30))),
-    getDocs(query(bmCol, limit(100))),
-  ]);
+  let juzSnap;
+  try {
+    juzSnap = await getDocs(query(juzCol, where('ownerId', '==', uid), limit(30)));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, juzColPath);
+  }
+
+  let bmSnap;
+  try {
+    bmSnap = await getDocs(query(bmCol, where('ownerId', '==', uid), limit(100)));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, bmColPath);
+  }
 
   await Promise.all([
     ...juzSnap.docs.map(async (d) => {

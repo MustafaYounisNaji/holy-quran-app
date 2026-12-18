@@ -22,13 +22,16 @@ export interface Reciter {
   englishName: string;
   everyayahFolder: string;
   islamicNetworkBitrate?: number;
+  tradition?: 'general' | 'shia';
 }
 
 export interface Tafsir {
   identifier: string;
   name: string;
-  source: 'alquran' | 'spa5k';
+  source: 'alquran' | 'spa5k' | 'shia';
   slug?: string;
+  altafsirId?: number;
+  tradition?: 'general' | 'shia';
 }
 
 export enum ViewMode {

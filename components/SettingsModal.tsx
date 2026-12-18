@@ -391,11 +391,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => onChangeTafsir(e.target.value)}
                     className="w-full text-xs p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                   >
-                    {TAFSIR_OPTIONS.map((t) => (
-                      <option key={t.identifier} value={t.identifier}>
-                        {t.name}
-                      </option>
-                    ))}
+                    <optgroup label="التفاسير العامة">
+                      {TAFSIR_OPTIONS.filter((t) => t.tradition !== 'shia').map((t) => (
+                        <option key={t.identifier} value={t.identifier}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="تفاسير مدرسة أهل البيت (ع)">
+                      {TAFSIR_OPTIONS.filter((t) => t.tradition === 'shia').map((t) => (
+                        <option key={t.identifier} value={t.identifier}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
               </div>
