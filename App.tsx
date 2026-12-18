@@ -79,6 +79,7 @@ import { AuthPage } from './components/AuthPage';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { PrayerTimesModal } from './components/PrayerTimesModal';
 import {
   fetchJuz,
   fetchAyahTafsirPage,
@@ -306,6 +307,7 @@ const App: React.FC = () => {
     }
   });
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showPrayerTimes, setShowPrayerTimes] = useState(false);
   const pendingSignupRef = useRef<SignupOnboardingOptions | null>(null);
   const loadedScopeRef = useRef<string>(initialScopeKey);
   const lastCloudPrefsHashRef = useRef<string>('');
@@ -2366,6 +2368,16 @@ const App: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setShowPrayerTimes(true)}
+              className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0"
+              title="أوقات الصلوات الخمس"
+              aria-label="أوقات الصلاة"
+            >
+              <Clock size={15} />
+              <span className="hidden sm:inline">أوقات الصلاة</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSettings(true)}
               className="px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
               title="الإعدادات"
@@ -4129,6 +4141,11 @@ const App: React.FC = () => {
         onSelectLocalProfile={handleSelectLocalProfile}
         onCreateLocalProfile={handleCreateLocalProfile}
         onDeleteLocalProfile={handleDeleteLocalProfile}
+      />
+
+      <PrayerTimesModal
+        isOpen={showPrayerTimes}
+        onClose={() => setShowPrayerTimes(false)}
       />
     </div>
   );
