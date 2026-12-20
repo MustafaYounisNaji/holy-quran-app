@@ -33,6 +33,9 @@ export interface PrayerTimesResult {
 export interface PrayerPrefs {
   waqf: WaqfAuthority;
   location: PrayerLocation;
+  takbirEnabled: boolean;
+  takbirVolume: number; // 0 to 1
+  desktopNotificationEnabled: boolean;
 }
 
 export const PRESET_PRAYER_CITIES: PrayerLocation[] = [
@@ -70,6 +73,12 @@ export const PRESET_PRAYER_CITIES: PrayerLocation[] = [
 ];
 
 const PRAYER_PREFS_STORAGE_KEY = 'quran_prayer_prefs_v1';
+const TAKBIR_NOTIFIED_STORAGE_KEY = 'quran_takbir_notified_v1';
+
+const clampVolume = (val: unknown, fallback = 0.7): number => {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(1, val));
+};
 
 const FIVE_PRAYER_LABELS: { id: FivePrayerId; label: string; order: number }[] = [
   { id: 'Fajr', label: 'الفجر', order: 1 },
@@ -85,12 +94,22 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
   const fallback: PrayerPrefs = {
     waqf: 'sunni',
     location: PRESET_PRAYER_CITIES[0],
+    takbirEnabled: true,
+    takbirVolume: 0.7,
+    desktopNotificationEnabled: false,
   };
   try {
     const raw = localStorage.getItem(PRAYER_PREFS_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     const waqf: WaqfAuthority = parsed?.waqf === 'shia' ? 'shia' : 'sunni';
+    const takbirEnabled =
+      typeof parsed?.takbirEnabled === 'boolean' ? parsed.takbirEnabled : true;
+    const takbirVolume = clampVolume(parsed?.takbirVolume, 0.7);
+    const desktopNotificationEnabled =
+      typeof parsed?.desktopNotificationEnabled === 'boolean'
+        ? parsed.desktopNotificationEnabled
+        : false;
     const loc = parsed?.location;
     if (
       loc &&
@@ -102,6 +121,9 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
     ) {
       return {
         waqf,
+        takbirEnabled,
+        takbirVolume,
+        desktopNotificationEnabled,
         location: {
           name: loc.name,
           country: typeof loc.country === 'string' ? loc.country : undefined,
@@ -114,7 +136,13 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
         },
       };
     }
-    return { waqf, location: PRESET_PRAYER_CITIES[0] };
+    return {
+      waqf,
+      takbirEnabled,
+      takbirVolume,
+      desktopNotificationEnabled,
+      location: PRESET_PRAYER_CITIES[0],
+    };
   } catch {
     return fallback;
   }
@@ -122,7 +150,48 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
 
 export const savePrayerPrefs = (prefs: PrayerPrefs): void => {
   try {
-    localStorage.setItem(PRAYER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(
+      PRAYER_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        ...prefs,
+        takbirVolume: clampVolume(prefs.takbirVolume, 0.7),
+      })
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+};
+
+export const getPrayerDateKey = (date: Date = new Date()): string => {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+export const hasNotifiedPrayer = (key: string): boolean => {
+  try {
+    const raw = localStorage.getItem(TAKBIR_NOTIFIED_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.includes(key);
+  } catch {
+    return false;
+  }
+};
+
+export const markPrayerNotified = (key: string): void => {
+  try {
+    const todayPrefix = `${getPrayerDateKey()}:`;
+    const raw = localStorage.getItem(TAKBIR_NOTIFIED_STORAGE_KEY);
+    const existing: string[] = raw ? JSON.parse(raw) : [];
+    const filtered = Array.isArray(existing)
+      ? existing.filter((k) => typeof k === 'string' && k.startsWith(todayPrefix))
+      : [];
+    if (!filtered.includes(key)) {
+      filtered.push(key);
+    }
+    localStorage.setItem(TAKBIR_NOTIFIED_STORAGE_KEY, JSON.stringify(filtered.slice(-20)));
   } catch {
     // Ignore storage write errors
   }

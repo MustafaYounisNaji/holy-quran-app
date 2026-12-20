@@ -94,3 +94,25 @@ export interface SignupOnboardingOptions {
   reciterId?: string;
   completionColor?: CompletionColor;
 }
+
+export type QuranPageThemeId = 'default' | 'cream' | 'sepia' | 'sage' | 'slate' | 'night';
+
+export interface QuranPageTheme {
+  id: QuranPageThemeId;
+  label: string;
+  swatchHex: string;
+  swatchBorderHex: string;
+  containerClass: string;
+  surahHeaderClass: string;
+  ayahHoverClass: string;
+  activeAyahClass: string;
+  hifzRangeClass: string;
+  accentHex?: string;
+  bgHex?: string;
+  textHex?: string;
+  borderHex?: string;
+  surahHeaderBgHex?: string;
+  surahHeaderTextHex?: string;
+  surahHeaderBorderHex?: string;
+}
+

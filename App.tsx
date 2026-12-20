@@ -59,7 +59,7 @@ import {
   authPersistenceSession,
   googleProvider,
 } from './firebase';
-import { JUZ_NUMBERS, RECITERS, TAFSIR_OPTIONS } from './constants';
+import { JUZ_NUMBERS, QURAN_PAGE_THEMES, RECITERS, TAFSIR_OPTIONS } from './constants';
 import {
   ViewMode,
   JuzData,
@@ -72,6 +72,7 @@ import {
   CompletionColor,
   BookmarkEntry,
   SignupOnboardingOptions,
+  QuranPageThemeId,
 } from './types';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
@@ -80,6 +81,25 @@ import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PrayerTimesModal } from './components/PrayerTimesModal';
+import { PrayerNotificationBanner } from './components/PrayerNotificationBanner';
+import { QuranPageThemePicker } from './components/QuranPageThemePicker';
+import {
+  PrayerPrefs,
+  PrayerTimeEntry,
+  fetchPrayerTimes,
+  getPrayerDateKey,
+  hasNotifiedPrayer,
+  loadPrayerPrefs,
+  markPrayerNotified,
+  savePrayerPrefs,
+} from './services/prayerTimesService';
+import {
+  playTakbir,
+  setTakbirVolume,
+  showBrowserPrayerNotification,
+  stopTakbir,
+  subscribeTakbirPlayback,
+} from './services/takbirAudioService';
 import {
   fetchJuz,
   fetchAyahTafsirPage,
@@ -308,6 +328,37 @@ const App: React.FC = () => {
   });
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showPrayerTimes, setShowPrayerTimes] = useState(false);
+  const [quranPageTheme, setQuranPageTheme] = useState<QuranPageThemeId>(() => {
+    try {
+      const saved = localStorage.getItem('quran_page_theme_v1');
+      if (QURAN_PAGE_THEMES.some((t) => t.id === saved)) {
+        return saved as QuranPageThemeId;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'default';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('quran_page_theme_v1', quranPageTheme);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [quranPageTheme]);
+  const activeQuranPageTheme =
+    QURAN_PAGE_THEMES.find((t) => t.id === quranPageTheme) || QURAN_PAGE_THEMES[0];
+  const [prayerPrefs, setPrayerPrefs] = useState<PrayerPrefs>(() => loadPrayerPrefs());
+  const [activePrayerAlert, setActivePrayerAlert] = useState<PrayerTimeEntry | null>(null);
+  const [takbirPlaying, setTakbirPlaying] = useState(false);
+  const [takbirAutoplayBlocked, setTakbirAutoplayBlocked] = useState(false);
+  const prayerPrefsRef = useRef<PrayerPrefs>(prayerPrefs);
+  useEffect(() => {
+    prayerPrefsRef.current = prayerPrefs;
+    savePrayerPrefs(prayerPrefs);
+    setTakbirVolume(prayerPrefs.takbirVolume);
+  }, [prayerPrefs]);
+  useEffect(() => subscribeTakbirPlayback(setTakbirPlaying), []);
   const pendingSignupRef = useRef<SignupOnboardingOptions | null>(null);
   const loadedScopeRef = useRef<string>(initialScopeKey);
   const lastCloudPrefsHashRef = useRef<string>('');
@@ -729,6 +780,90 @@ const App: React.FC = () => {
     }
     audio.pause();
   }, [getActiveAudio, clearEchoTimer]);
+
+  const isPlayingRef = useRef(isPlaying);
+  const safePauseRef = useRef(safePause);
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+  useEffect(() => {
+    safePauseRef.current = safePause;
+  }, [safePause]);
+
+  // Background prayer-time scheduler for Takbir notification
+  useEffect(() => {
+    if (!prayerPrefs.takbirEnabled) return;
+
+    let cancelled = false;
+    let cachedDateKey = '';
+    let todaysPrayers: PrayerTimeEntry[] = [];
+
+    const checkPrayerTimes = async () => {
+      if (cancelled) return;
+      const currentPrefs = prayerPrefsRef.current;
+      if (!currentPrefs.takbirEnabled) return;
+
+      const now = new Date();
+      const dateKey = getPrayerDateKey(now);
+
+      if (dateKey !== cachedDateKey || todaysPrayers.length === 0) {
+        try {
+          const result = await fetchPrayerTimes({
+            latitude: currentPrefs.location.latitude,
+            longitude: currentPrefs.location.longitude,
+            waqf: currentPrefs.waqf,
+            date: now,
+          });
+          if (cancelled) return;
+          cachedDateKey = dateKey;
+          todaysPrayers = result.prayers;
+        } catch {
+          return;
+        }
+      }
+
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const matched = todaysPrayers.find((p) => p.minutesFromMidnight === nowMinutes);
+      if (!matched) return;
+
+      const notifyKey = `${dateKey}:${matched.id}:${currentPrefs.waqf}:${currentPrefs.location.latitude.toFixed(
+        2
+      )},${currentPrefs.location.longitude.toFixed(2)}`;
+      if (hasNotifiedPrayer(notifyKey)) return;
+
+      markPrayerNotified(notifyKey);
+      setActivePrayerAlert(matched);
+
+      if (isPlayingRef.current) {
+        await safePauseRef.current();
+        setIsPlaying(false);
+      }
+
+      const playRes = await playTakbir(currentPrefs.takbirVolume);
+      setTakbirAutoplayBlocked(playRes.blocked);
+
+      if (currentPrefs.desktopNotificationEnabled) {
+        showBrowserPrayerNotification({
+          prayerLabel: matched.label,
+          time12: matched.time12,
+          locationName: currentPrefs.location.name,
+          waqfLabel: currentPrefs.waqf === 'shia' ? 'الوقف الشيعي' : 'الوقف السني',
+        });
+      }
+    };
+
+    checkPrayerTimes();
+    const interval = setInterval(checkPrayerTimes, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [
+    prayerPrefs.takbirEnabled,
+    prayerPrefs.waqf,
+    prayerPrefs.location.latitude,
+    prayerPrefs.location.longitude,
+  ]);
 
   const stopPlayback = useCallback(async () => {
     isManualStopRef.current = true;
@@ -3713,6 +3848,17 @@ const App: React.FC = () => {
                       </button>
                     </div>
 
+                    <div
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                      title="لون خلفية صفحة القرآن"
+                    >
+                      <QuranPageThemePicker
+                        value={quranPageTheme}
+                        onChange={setQuranPageTheme}
+                        compact
+                      />
+                    </div>
+
                     <button
                       type="button"
                       onClick={handlePlayPauseToggle}
@@ -3822,8 +3968,20 @@ const App: React.FC = () => {
                 </div>
 
                 <div
-                  className="p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text !leading-[2.1] sm:!leading-[2.4] text-right bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-950 dark:text-slate-100 overflow-x-hidden break-words"
-                  style={{ fontSize: `${fontSize}px` }}
+                  className={`p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text !leading-[2.1] sm:!leading-[2.4] text-right overflow-x-hidden break-words transition-colors duration-200 ${activeQuranPageTheme.containerClass}`}
+                  style={
+                    {
+                      fontSize: `${fontSize}px`,
+                      ...(activeQuranPageTheme.id !== 'default'
+                        ? {
+                            backgroundColor: activeQuranPageTheme.bgHex,
+                            color: activeQuranPageTheme.textHex,
+                            borderColor: activeQuranPageTheme.borderHex,
+                            '--accent': activeQuranPageTheme.accentHex,
+                          }
+                        : {}),
+                    } as React.CSSProperties
+                  }
                 >
                   {juzData?.ayahs.map((ayah, index) => {
                     const prevAyah = index > 0 ? juzData.ayahs[index - 1] : null;
@@ -3846,8 +4004,19 @@ const App: React.FC = () => {
                     return (
                       <React.Fragment key={ayah.number}>
                         {isNewSurah && (
-                          <div className="block my-6 py-3 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 text-center">
-                            <span className="text-lg md:text-xl font-bold text-emerald-900 dark:text-emerald-300 font-sans">
+                          <div
+                            className={`block my-6 py-3 px-4 rounded-xl border text-center transition-colors duration-200 ${activeQuranPageTheme.surahHeaderClass}`}
+                            style={
+                              activeQuranPageTheme.id !== 'default'
+                                ? {
+                                    backgroundColor: activeQuranPageTheme.surahHeaderBgHex,
+                                    borderColor: activeQuranPageTheme.surahHeaderBorderHex,
+                                    color: activeQuranPageTheme.surahHeaderTextHex,
+                                  }
+                                : undefined
+                            }
+                          >
+                            <span className="text-lg md:text-xl font-bold font-sans">
                               {ayah.surah.name}
                             </span>
                           </div>
@@ -3859,10 +4028,10 @@ const App: React.FC = () => {
                           onClick={() => playAyah(ayah)}
                           className={`cursor-pointer transition-colors px-1.5 py-0.5 rounded-xl inline duration-200 ${
                             activeAyah?.number === ayah.number
-                              ? 'bg-emerald-200/70 text-emerald-950 dark:bg-emerald-800/60 dark:text-emerald-50 ring-1 ring-emerald-500'
+                              ? activeQuranPageTheme.activeAyahClass
                               : isInHifzRange
-                              ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-b-2 border-emerald-400/60 dark:border-emerald-700/60'
-                              : 'hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                              ? activeQuranPageTheme.hifzRangeClass
+                              : activeQuranPageTheme.ayahHoverClass
                           } ${
                             focusedAyahNumber === ayah.number
                               ? 'ring-2 ring-amber-400 bg-amber-50 dark:bg-amber-900/30'
@@ -4062,6 +4231,8 @@ const App: React.FC = () => {
         onChangeFontSize={setFontSize}
         tafsirFontSize={tafsirFontSize}
         onChangeTafsirFontSize={setTafsirFontSize}
+        quranPageTheme={quranPageTheme}
+        onChangeQuranPageTheme={setQuranPageTheme}
         selectedReciter={selectedReciter}
         onChangeReciter={handleReciterChange}
         selectedTafsir={selectedTafsir}
@@ -4146,6 +4317,37 @@ const App: React.FC = () => {
       <PrayerTimesModal
         isOpen={showPrayerTimes}
         onClose={() => setShowPrayerTimes(false)}
+        prayerPrefs={prayerPrefs}
+        onChangePrayerPrefs={setPrayerPrefs}
+        isTakbirPlaying={takbirPlaying}
+      />
+
+      <PrayerNotificationBanner
+        prayer={activePrayerAlert}
+        locationName={prayerPrefs.location.name}
+        waqf={prayerPrefs.waqf}
+        volume={prayerPrefs.takbirVolume}
+        isPlaying={takbirPlaying}
+        autoplayBlocked={takbirAutoplayBlocked}
+        onChangeVolume={(nextVol) => {
+          const safe = Math.max(0, Math.min(1, nextVol));
+          setTakbirVolume(safe);
+          setPrayerPrefs((prev) => ({ ...prev, takbirVolume: safe }));
+        }}
+        onPlayTakbir={async () => {
+          if (isPlaying) {
+            await safePause();
+            setIsPlaying(false);
+          }
+          const res = await playTakbir(prayerPrefs.takbirVolume);
+          setTakbirAutoplayBlocked(res.blocked);
+        }}
+        onStopTakbir={() => stopTakbir()}
+        onDismiss={() => {
+          stopTakbir();
+          setActivePrayerAlert(null);
+          setTakbirAutoplayBlocked(false);
+        }}
       />
     </div>
   );

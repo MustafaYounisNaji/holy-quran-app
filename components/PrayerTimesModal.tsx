@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Clock,
   LocateFixed,
@@ -9,29 +9,48 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Bell,
+  Volume2,
+  Volume1,
+  VolumeX,
+  Play,
+  Square,
 } from 'lucide-react';
 import {
   PRESET_PRAYER_CITIES,
   PrayerLocation,
+  PrayerPrefs,
   PrayerTimesResult,
   WaqfAuthority,
   fetchPrayerTimes,
   getNextPrayerCountdown,
-  loadPrayerPrefs,
   reverseGeocodeLocation,
-  savePrayerPrefs,
   searchPrayerCities,
 } from '../services/prayerTimesService';
+import {
+  getBrowserNotificationPermission,
+  playTakbir,
+  requestBrowserNotificationPermission,
+  setTakbirVolume,
+  stopTakbir,
+} from '../services/takbirAudioService';
 
 interface PrayerTimesModalProps {
   isOpen: boolean;
   onClose: () => void;
+  prayerPrefs: PrayerPrefs;
+  onChangePrayerPrefs: (next: PrayerPrefs) => void;
+  isTakbirPlaying: boolean;
 }
 
-export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onClose }) => {
-  const initialPrefs = useMemo(() => loadPrayerPrefs(), []);
-  const [waqf, setWaqf] = useState<WaqfAuthority>(initialPrefs.waqf);
-  const [location, setLocation] = useState<PrayerLocation>(initialPrefs.location);
+export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
+  isOpen,
+  onClose,
+  prayerPrefs,
+  onChangePrayerPrefs,
+  isTakbirPlaying,
+}) => {
+  const { waqf, location, takbirEnabled, takbirVolume, desktopNotificationEnabled } = prayerPrefs;
 
   const [prayerResult, setPrayerResult] = useState<PrayerTimesResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -42,11 +61,22 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
   const [searchingCities, setSearchingCities] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => getBrowserNotificationPermission()
+  );
   const [now, setNow] = useState(() => new Date());
 
+  const updatePrefs = (partial: Partial<PrayerPrefs>) => {
+    onChangePrayerPrefs({ ...prayerPrefs, ...partial });
+  };
+
   useEffect(() => {
-    savePrayerPrefs({ waqf, location });
-  }, [waqf, location]);
+    if (isOpen) {
+      setNotifPermission(getBrowserNotificationPermission());
+      setNotifFeedback(null);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -119,7 +149,7 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
           pos.coords.latitude,
           pos.coords.longitude
         );
-        setLocation(detected);
+        updatePrefs({ location: detected });
         setCityQuery('');
         setCityResults([]);
         setLocatingGps(false);
@@ -137,10 +167,59 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
   };
 
   const handleSelectCity = (loc: PrayerLocation) => {
-    setLocation(loc);
+    updatePrefs({ location: loc });
     setLocationError(null);
     setCityQuery('');
     setCityResults([]);
+  };
+
+  const handleVolumeChange = (nextVolume: number) => {
+    const safe = Math.max(0, Math.min(1, nextVolume));
+    setTakbirVolume(safe);
+    updatePrefs({ takbirVolume: safe });
+  };
+
+  const handleToggleTakbir = () => {
+    const next = !takbirEnabled;
+    if (!next && isTakbirPlaying) {
+      stopTakbir();
+    }
+    updatePrefs({ takbirEnabled: next });
+  };
+
+  const handlePreviewTakbir = async () => {
+    if (isTakbirPlaying) {
+      stopTakbir();
+      return;
+    }
+    if (takbirVolume <= 0) {
+      setNotifFeedback('ارفع مستوى الصوت أولاً لسماع التكبير.');
+      return;
+    }
+    setNotifFeedback(null);
+    const res = await playTakbir(takbirVolume);
+    if (!res.played) {
+      setNotifFeedback('تعذر تشغيل صوت التكبير في المتصفح حالياً.');
+    }
+  };
+
+  const handleToggleBrowserNotification = async () => {
+    if (desktopNotificationEnabled) {
+      updatePrefs({ desktopNotificationEnabled: false });
+      setNotifFeedback(null);
+      return;
+    }
+    const perm = await requestBrowserNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      updatePrefs({ desktopNotificationEnabled: true });
+      setNotifFeedback('تم تفعيل إشعارات المتصفح بنجاح.');
+    } else if (perm === 'denied') {
+      updatePrefs({ desktopNotificationEnabled: false });
+      setNotifFeedback('تم رفض إذن الإشعارات من إعدادات المتصفح.');
+    } else {
+      setNotifFeedback('متصفحك لا يدعم إشعارات سطح المكتب هنا.');
+    }
   };
 
   if (!isOpen) return null;
@@ -203,7 +282,7 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
                 type="button"
                 role="radio"
                 aria-checked={waqf === 'sunni'}
-                onClick={() => setWaqf('sunni')}
+                onClick={() => updatePrefs({ waqf: 'sunni' })}
                 className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
                   waqf === 'sunni'
                     ? 'bg-emerald-700 text-white shadow-xs'
@@ -216,7 +295,7 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
                 type="button"
                 role="radio"
                 aria-checked={waqf === 'shia'}
-                onClick={() => setWaqf('shia')}
+                onClick={() => updatePrefs({ waqf: 'shia' })}
                 className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
                   waqf === 'shia'
                     ? 'bg-emerald-700 text-white shadow-xs'
@@ -459,6 +538,134 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({ isOpen, onCl
               })}
             </div>
           ) : null}
+
+          {/* Takbir Notification & Volume Control Section */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Bell size={15} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                    إشعار التكبير بوقت الصلاة
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    تشغيل التكبير (الله أكبر) تلقائياً عند دخول وقت كل صلاة
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={takbirEnabled}
+                aria-label="تفعيل إشعار التكبير بوقت الصلاة"
+                onClick={handleToggleTakbir}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                  takbirEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                    takbirEnabled ? '-translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {takbirEnabled && (
+              <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-3">
+                {/* Volume slider row */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      ارتفاع صوت التكبير
+                    </span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {Math.round(takbirVolume * 100)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleVolumeChange(takbirVolume > 0 ? 0 : 0.7)}
+                      className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60 transition-colors shrink-0"
+                      aria-label={takbirVolume > 0 ? 'كتم صوت التكبير' : 'إلغاء كتم صوت التكبير'}
+                      title={takbirVolume > 0 ? 'كتم' : 'إلغاء الكتم'}
+                    >
+                      {takbirVolume === 0 ? (
+                        <VolumeX size={17} />
+                      ) : takbirVolume < 0.5 ? (
+                        <Volume1 size={17} />
+                      ) : (
+                        <Volume2 size={17} />
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(takbirVolume * 100)}
+                      onChange={(e) => handleVolumeChange(Number(e.target.value) / 100)}
+                      aria-label="التحكم بارتفاع صوت إشعار التكبير"
+                      className="flex-1 h-2 accent-emerald-700 dark:accent-emerald-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Test sound & browser notification actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                  <button
+                    type="button"
+                    onClick={handlePreviewTakbir}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      isTakbirPlaying
+                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90'
+                        : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    }`}
+                  >
+                    {isTakbirPlaying ? (
+                      <>
+                        <Square size={12} fill="currentColor" />
+                        <span>إيقاف التجربة</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play size={12} fill="currentColor" />
+                        <span>تجربة صوت التكبير</span>
+                      </>
+                    )}
+                  </button>
+
+                  {notifPermission !== 'unsupported' && (
+                    <button
+                      type="button"
+                      onClick={handleToggleBrowserNotification}
+                      className={`px-3 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        desktopNotificationEnabled && notifPermission === 'granted'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-500'
+                      }`}
+                    >
+                      <Bell size={13} />
+                      <span>
+                        {desktopNotificationEnabled && notifPermission === 'granted'
+                          ? 'إشعار المتصفح مفعّل'
+                          : 'تفعيل إشعار المتصفح'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {notifFeedback && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    {notifFeedback}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
