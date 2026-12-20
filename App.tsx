@@ -41,7 +41,7 @@ import {
   BookmarkCheck,
   Archive,
   ArchiveRestore,
-  Sliders,
+  Settings,
   Users,
   LogIn,
   BookOpen,
@@ -336,6 +336,8 @@ const App: React.FC = () => {
   });
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showPrayerTimes, setShowPrayerTimes] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const headerSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [quranPageTheme, setQuranPageTheme] = useState<QuranPageThemeId>(() => {
     try {
       const saved = localStorage.getItem('quran_page_theme_v1');
@@ -2290,19 +2292,25 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 transition-colors">
       <header className="bg-emerald-800 dark:bg-emerald-950 text-white border-b border-emerald-700/40 dark:border-emerald-900 sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-3 flex flex-wrap gap-4 justify-between items-center">
+        <div className="container mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap gap-2 sm:gap-3 justify-between items-center">
           <button
             type="button"
             onClick={() => setViewMode(ViewMode.JuzList)}
-            className="flex items-center gap-3 cursor-pointer text-right shrink-0"
+            className="flex items-center gap-2 sm:gap-3 cursor-pointer text-right shrink-0"
           >
             <BrandLogo size="sm" />
-            <span className="text-xl font-bold whitespace-nowrap">مصحف الأجزاء</span>
+            <span className="text-lg sm:text-xl font-bold whitespace-nowrap">مصحف الأجزاء</span>
           </button>
 
-          <div className="flex-1 max-w-md relative mx-2" ref={searchContainerRef}>
+          <div
+            className={`${
+              mobileSearchOpen ? 'block w-full order-3 md:order-none' : 'hidden'
+            } md:block md:flex-1 md:max-w-md relative md:mx-2`}
+            ref={searchContainerRef}
+          >
             <div className="relative">
               <input
+                ref={headerSearchInputRef}
                 type="text"
                 placeholder="ابحث عن سورة أو كلمة أو مرجع آية (2:255)..."
                 value={searchQuery}
@@ -2317,6 +2325,9 @@ const App: React.FC = () => {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && normalizeArabic(searchQuery).length >= 2) {
                     handleSearch(searchQuery);
+                  } else if (e.key === 'Escape') {
+                    setShowResults(false);
+                    setMobileSearchOpen(false);
                   }
                 }}
                 className="w-full bg-emerald-900/60 dark:bg-slate-900/80 border border-emerald-600/80 dark:border-slate-700 rounded-full py-2 pl-10 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 placeholder-emerald-100/70 text-right text-white transition-all"
@@ -2484,23 +2495,23 @@ const App: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton variant="header" />
             {!authUser && (
               <button
                 type="button"
                 onClick={() => setShowAuthPage(true)}
-                className="px-3 py-2 rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+                className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/70 hover:bg-emerald-900 border border-emerald-500/50 text-white transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
                 title="تسجيل الدخول أو إنشاء حساب بحساب Google"
               >
                 <LogIn size={15} />
-                <span className="whitespace-nowrap">تسجيل الدخول</span>
+                <span className="whitespace-nowrap">دخول</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowAccountModal(true)}
-              className="px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+              className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
               title="حسابات القراء وعزل البيانات"
               aria-label="الحسابات"
             >
@@ -2508,7 +2519,7 @@ const App: React.FC = () => {
                 <img
                   src={authUser.photoURL}
                   alt={cloudDisplayName || authUser.displayName || 'المستخدم'}
-                  className="w-4 h-4 rounded-full"
+                  className="w-5 h-5 rounded-full"
                   referrerPolicy="no-referrer"
                 />
               ) : (
@@ -2523,35 +2534,36 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAssistant((prev) => !prev)}
-              className={`px-3 py-2 rounded-lg transition-colors flex items-center gap-2 text-xs font-bold whitespace-nowrap ${
+              className={`px-2.5 sm:px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                 showAssistant
                   ? 'bg-white text-emerald-900'
                   : 'bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50'
               }`}
               title="المساعد التدبري"
+              aria-label="المساعد التدبري"
             >
               <Sparkles size={16} />
-              <span className="hidden sm:inline">المساعد التدبري</span>
+              <span className="hidden lg:inline">المساعد</span>
             </button>
             <button
               type="button"
               onClick={() => setShowPrayerTimes(true)}
-              className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0"
-              title="أوقات الصلوات الخمس"
-              aria-label="أوقات الصلاة"
+              className="hidden md:flex px-3.5 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0"
+              title="مواقيت الصلوات الخمس"
+              aria-label="مواقيت الصلاة"
             >
-              <Clock size={15} />
-              <span className="hidden sm:inline">أوقات الصلاة</span>
+              <Clock size={16} className="text-emerald-700" />
+              <span>مواقيت الصلاة</span>
             </button>
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+              className="hidden md:flex px-3.5 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0"
               title="الإعدادات"
               aria-label="الإعدادات"
             >
-              <Sliders size={16} />
-              <span className="hidden sm:inline">الإعدادات</span>
+              <Settings size={16} className="text-emerald-700" />
+              <span>الإعدادات</span>
             </button>
             <button
               type="button"
@@ -2565,6 +2577,53 @@ const App: React.FC = () => {
               aria-label={darkMode ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع المظلم'}
             >
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
+
+          <div className="flex md:hidden items-center gap-2 w-full order-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setShowPrayerTimes(true)}
+              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors flex items-center justify-center gap-2 text-sm font-bold whitespace-nowrap"
+              title="مواقيت الصلوات الخمس"
+              aria-label="مواقيت الصلاة"
+            >
+              <Clock size={18} className="text-emerald-700 shrink-0" />
+              <span>مواقيت الصلاة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors flex items-center justify-center gap-2 text-sm font-bold whitespace-nowrap"
+              title="الإعدادات"
+              aria-label="الإعدادات"
+            >
+              <Settings size={18} className="text-emerald-700 shrink-0" />
+              <span>الإعدادات</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setTimeout(() => headerSearchInputRef.current?.focus(), 60);
+                  } else {
+                    setShowResults(false);
+                  }
+                  return next;
+                });
+              }}
+              className={`min-h-[40px] px-3 py-2 rounded-xl border transition-colors flex items-center justify-center gap-1.5 text-sm font-bold whitespace-nowrap shrink-0 ${
+                mobileSearchOpen
+                  ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                  : 'bg-emerald-900/75 hover:bg-emerald-900 text-white border-emerald-500/60'
+              }`}
+              title="البحث في القرآن"
+              aria-label="البحث في القرآن"
+            >
+              {mobileSearchOpen ? <X size={17} /> : <SearchIcon size={17} />}
+              <span>بحث</span>
             </button>
           </div>
         </div>
@@ -3884,7 +3943,9 @@ const App: React.FC = () => {
                       className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                       title="نوع خط المصحف"
                     >
-                      <TypeIcon size={13} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        الخط:
+                      </span>
                       <QuranFontPicker value={quranFontId} onChange={setQuranFontId} compact />
                     </div>
 
@@ -3892,6 +3953,9 @@ const App: React.FC = () => {
                       className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                       title="لون خلفية صفحة القرآن"
                     >
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        الخلفية:
+                      </span>
                       <QuranPageThemePicker
                         value={quranPageTheme}
                         onChange={setQuranPageTheme}

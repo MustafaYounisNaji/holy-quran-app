@@ -10,7 +10,7 @@ import {
   BookOpen,
   RotateCcw,
   Trash2,
-  Sliders,
+  Settings,
   Plus,
   Minus,
   Check,
@@ -156,7 +156,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-950/40">
           <div className="flex items-center gap-2.5">
             <span className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
-              <Sliders size={18} />
+              <Settings size={18} />
             </span>
             <div>
               <h2 id="settings-modal-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
