@@ -59,7 +59,13 @@ import {
   authPersistenceSession,
   googleProvider,
 } from './firebase';
-import { JUZ_NUMBERS, QURAN_PAGE_THEMES, RECITERS, TAFSIR_OPTIONS } from './constants';
+import {
+  JUZ_NUMBERS,
+  QURAN_FONT_OPTIONS,
+  QURAN_PAGE_THEMES,
+  RECITERS,
+  TAFSIR_OPTIONS,
+} from './constants';
 import {
   ViewMode,
   JuzData,
@@ -73,6 +79,7 @@ import {
   BookmarkEntry,
   SignupOnboardingOptions,
   QuranPageThemeId,
+  QuranFontId,
 } from './types';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
@@ -83,6 +90,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { PrayerTimesModal } from './components/PrayerTimesModal';
 import { PrayerNotificationBanner } from './components/PrayerNotificationBanner';
 import { QuranPageThemePicker } from './components/QuranPageThemePicker';
+import { QuranFontPicker } from './components/QuranFontPicker';
 import {
   PrayerPrefs,
   PrayerTimeEntry,
@@ -348,6 +356,30 @@ const App: React.FC = () => {
   }, [quranPageTheme]);
   const activeQuranPageTheme =
     QURAN_PAGE_THEMES.find((t) => t.id === quranPageTheme) || QURAN_PAGE_THEMES[0];
+  const [quranFontId, setQuranFontId] = useState<QuranFontId>(() => {
+    try {
+      const saved = localStorage.getItem('quran_font_family_v1');
+      if (QURAN_FONT_OPTIONS.some((f) => f.id === saved)) {
+        return saved as QuranFontId;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'amiri-quran';
+  });
+  const activeQuranFont =
+    QURAN_FONT_OPTIONS.find((f) => f.id === quranFontId) || QURAN_FONT_OPTIONS[0];
+  useEffect(() => {
+    try {
+      localStorage.setItem('quran_font_family_v1', quranFontId);
+    } catch {
+      // Ignore storage write errors
+    }
+    const root = document.documentElement;
+    root.style.setProperty('--quran-font-family', activeQuranFont.fontFamily);
+    root.style.setProperty('--quran-line-height', String(activeQuranFont.lineHeight));
+    root.style.setProperty('--quran-word-spacing', activeQuranFont.wordSpacing);
+  }, [quranFontId, activeQuranFont]);
   const [prayerPrefs, setPrayerPrefs] = useState<PrayerPrefs>(() => loadPrayerPrefs());
   const [activePrayerAlert, setActivePrayerAlert] = useState<PrayerTimeEntry | null>(null);
   const [takbirPlaying, setTakbirPlaying] = useState(false);
@@ -3849,6 +3881,14 @@ const App: React.FC = () => {
                     </div>
 
                     <div
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                      title="نوع خط المصحف"
+                    >
+                      <TypeIcon size={13} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <QuranFontPicker value={quranFontId} onChange={setQuranFontId} compact />
+                    </div>
+
+                    <div
                       className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                       title="لون خلفية صفحة القرآن"
                     >
@@ -3968,18 +4008,17 @@ const App: React.FC = () => {
                 </div>
 
                 <div
-                  className={`p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text !leading-[2.1] sm:!leading-[2.4] text-right overflow-x-hidden break-words transition-colors duration-200 ${activeQuranPageTheme.containerClass}`}
+                  className={`quran-reading-page p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text text-right overflow-x-hidden break-words transition-colors duration-200 ${activeQuranPageTheme.containerClass}`}
                   style={
                     {
                       fontSize: `${fontSize}px`,
-                      ...(activeQuranPageTheme.id !== 'default'
-                        ? {
-                            backgroundColor: activeQuranPageTheme.bgHex,
-                            color: activeQuranPageTheme.textHex,
-                            borderColor: activeQuranPageTheme.borderHex,
-                            '--accent': activeQuranPageTheme.accentHex,
-                          }
-                        : {}),
+                      fontFamily: activeQuranFont.fontFamily,
+                      lineHeight: activeQuranFont.lineHeight,
+                      wordSpacing: activeQuranFont.wordSpacing,
+                      backgroundColor: activeQuranPageTheme.bgHex ?? '#FFFFFF',
+                      color: activeQuranPageTheme.textHex ?? '#0F172A',
+                      borderColor: activeQuranPageTheme.borderHex ?? '#E2E8F0',
+                      '--accent': activeQuranPageTheme.accentHex ?? '#047857',
                     } as React.CSSProperties
                   }
                 >
@@ -4006,15 +4045,11 @@ const App: React.FC = () => {
                         {isNewSurah && (
                           <div
                             className={`block my-6 py-3 px-4 rounded-xl border text-center transition-colors duration-200 ${activeQuranPageTheme.surahHeaderClass}`}
-                            style={
-                              activeQuranPageTheme.id !== 'default'
-                                ? {
-                                    backgroundColor: activeQuranPageTheme.surahHeaderBgHex,
-                                    borderColor: activeQuranPageTheme.surahHeaderBorderHex,
-                                    color: activeQuranPageTheme.surahHeaderTextHex,
-                                  }
-                                : undefined
-                            }
+                            style={{
+                              backgroundColor: activeQuranPageTheme.surahHeaderBgHex ?? '#ECFDF5',
+                              borderColor: activeQuranPageTheme.surahHeaderBorderHex ?? '#A7F3D0',
+                              color: activeQuranPageTheme.surahHeaderTextHex ?? '#065F46',
+                            }}
                           >
                             <span className="text-lg md:text-xl font-bold font-sans">
                               {ayah.surah.name}
@@ -4034,7 +4069,9 @@ const App: React.FC = () => {
                               : activeQuranPageTheme.ayahHoverClass
                           } ${
                             focusedAyahNumber === ayah.number
-                              ? 'ring-2 ring-amber-400 bg-amber-50 dark:bg-amber-900/30'
+                              ? activeQuranPageTheme.id === 'night'
+                                ? 'ring-2 ring-amber-400 bg-amber-900/50 text-amber-50'
+                                : 'ring-2 ring-amber-400 bg-amber-100/80 text-slate-900'
                               : ''
                           }`}
                         >
@@ -4060,7 +4097,11 @@ const App: React.FC = () => {
                           {isBookmarked && (
                             <BookmarkCheck
                               size={16}
-                              className="inline-block text-amber-600 dark:text-amber-400 align-middle ml-1"
+                              className={`inline-block align-middle ml-1 ${
+                                activeQuranPageTheme.id === 'night'
+                                  ? 'text-amber-400'
+                                  : 'text-amber-600'
+                              }`}
                               aria-label="علامة وصول محفوظة"
                             />
                           )}
@@ -4233,6 +4274,8 @@ const App: React.FC = () => {
         onChangeTafsirFontSize={setTafsirFontSize}
         quranPageTheme={quranPageTheme}
         onChangeQuranPageTheme={setQuranPageTheme}
+        quranFontId={quranFontId}
+        onChangeQuranFontId={setQuranFontId}
         selectedReciter={selectedReciter}
         onChangeReciter={handleReciterChange}
         selectedTafsir={selectedTafsir}

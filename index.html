@@ -23,7 +23,7 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Amiri+Quran&family=Scheherazade+New:wght@400;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Lateef:wght@400;600;700&family=Harmattan:wght@400;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg-primary: #f8fafc;
@@ -39,6 +39,9 @@
             --input-bg: #f1f5f9;
             --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
             --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            --quran-font-family: 'Amiri Quran', 'Amiri', serif;
+            --quran-line-height: 2.55;
+            --quran-word-spacing: 0.12em;
         }
 
         .dark {
@@ -66,13 +69,19 @@
         }
 
         .quran-text {
-            font-family: 'Amiri', serif;
-            line-height: 2.4;
-            word-spacing: 0.12em;
+            font-family: var(--quran-font-family, 'Amiri Quran', 'Amiri', serif);
+            line-height: var(--quran-line-height, 2.5);
+            word-spacing: var(--quran-word-spacing, 0.12em);
             text-align: justify;
             text-justify: inter-word;
             font-variant-ligatures: common-ligatures;
             direction: rtl;
+        }
+
+        .quran-reading-page {
+            background-color: #ffffff;
+            color: #0f172a;
+            border-color: #e2e8f0;
         }
 
         .ayah-number {

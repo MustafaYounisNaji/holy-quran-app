@@ -16,9 +16,17 @@ import {
   Check,
   AlertTriangle,
 } from 'lucide-react';
-import { AppSettings, CompletionColor, QuranPageThemeId, Reciter, Tafsir } from '../types';
-import { QURAN_PAGE_THEMES, RECITERS, TAFSIR_OPTIONS } from '../constants';
+import {
+  AppSettings,
+  CompletionColor,
+  QuranFontId,
+  QuranPageThemeId,
+  Reciter,
+  Tafsir,
+} from '../types';
+import { QURAN_FONT_OPTIONS, QURAN_PAGE_THEMES, RECITERS, TAFSIR_OPTIONS } from '../constants';
 import { QuranPageThemePicker } from './QuranPageThemePicker';
+import { QuranFontPicker } from './QuranFontPicker';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -34,6 +42,8 @@ interface SettingsModalProps {
   onChangeTafsirFontSize: (val: number) => void;
   quranPageTheme: QuranPageThemeId;
   onChangeQuranPageTheme: (theme: QuranPageThemeId) => void;
+  quranFontId: QuranFontId;
+  onChangeQuranFontId: (fontId: QuranFontId) => void;
   selectedReciter: Reciter;
   onChangeReciter: (reciterId: string) => void;
   selectedTafsir: Tafsir;
@@ -111,6 +121,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeTafsirFontSize,
   quranPageTheme,
   onChangeQuranPageTheme,
+  quranFontId,
+  onChangeQuranFontId,
   selectedReciter,
   onChangeReciter,
   selectedTafsir,
@@ -323,29 +335,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {(() => {
                   const activeTheme =
                     QURAN_PAGE_THEMES.find((t) => t.id === quranPageTheme) || QURAN_PAGE_THEMES[0];
+                  const activeFont =
+                    QURAN_FONT_OPTIONS.find((f) => f.id === quranFontId) || QURAN_FONT_OPTIONS[0];
                   return (
                     <div
-                      className={`p-3 rounded-xl border quran-text text-center transition-colors ${
-                        activeTheme.id === 'default'
-                          ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-                          : ''
-                      }`}
+                      className="p-3 rounded-xl border quran-text text-center transition-colors"
                       style={{
                         fontSize: `${Math.min(fontSize, 40)}px`,
-                        lineHeight: 1.8,
-                        ...(activeTheme.id !== 'default'
-                          ? {
-                              backgroundColor: activeTheme.bgHex,
-                              color: activeTheme.textHex,
-                              borderColor: activeTheme.borderHex,
-                            }
-                          : {}),
+                        fontFamily: activeFont.fontFamily,
+                        lineHeight: 1.9,
+                        wordSpacing: activeFont.wordSpacing,
+                        backgroundColor: activeTheme.bgHex ?? '#FFFFFF',
+                        color: activeTheme.textHex ?? '#0F172A',
+                        borderColor: activeTheme.borderHex ?? '#E2E8F0',
                       }}
                     >
                       بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                     </div>
                   );
                 })()}
+              </div>
+
+              <div className="py-3 space-y-2.5">
+                <div>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100 block">
+                    نوع خط المصحف
+                  </span>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    اختر الخط الأنسب والأكثر راحة لعينك أثناء القراءة.
+                  </p>
+                </div>
+                <QuranFontPicker
+                  value={quranFontId}
+                  onChange={onChangeQuranFontId}
+                  previewTheme={
+                    QURAN_PAGE_THEMES.find((t) => t.id === quranPageTheme) || QURAN_PAGE_THEMES[0]
+                  }
+                />
               </div>
 
               <div className="py-3 space-y-2.5">

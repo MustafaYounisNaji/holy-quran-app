@@ -116,3 +116,20 @@ export interface QuranPageTheme {
   surahHeaderBorderHex?: string;
 }
 
+export type QuranFontId =
+  | 'amiri-quran'
+  | 'scheherazade'
+  | 'noto-naskh'
+  | 'amiri'
+  | 'lateef'
+  | 'harmattan';
+
+export interface QuranFontOption {
+  id: QuranFontId;
+  label: string;
+  description: string;
+  fontFamily: string;
+  lineHeight: number;
+  wordSpacing: string;
+}
+

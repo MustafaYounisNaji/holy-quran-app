@@ -1,4 +1,4 @@
-import { QuranPageTheme, Reciter, Tafsir } from './types';
+import { QuranFontOption, QuranPageTheme, Reciter, Tafsir } from './types';
 
 export const RECITERS: Reciter[] = [
   {
@@ -140,18 +140,21 @@ export const TAFSIR_OPTIONS: Tafsir[] = [
 export const QURAN_PAGE_THEMES: QuranPageTheme[] = [
   {
     id: 'default',
-    label: 'افتراضي',
+    label: 'أبيض ناصع',
     swatchHex: '#FFFFFF',
     swatchBorderHex: '#CBD5E1',
-    containerClass:
-      'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-950 dark:text-slate-100',
-    surahHeaderClass:
-      'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-900 dark:text-emerald-300',
-    ayahHoverClass: 'hover:bg-slate-100 dark:hover:bg-slate-800/70',
-    activeAyahClass:
-      'bg-emerald-200/70 text-emerald-950 dark:bg-emerald-800/60 dark:text-emerald-50 ring-1 ring-emerald-500',
-    hifzRangeClass:
-      'bg-emerald-50/90 dark:bg-emerald-950/35 border-b-2 border-emerald-400/60 dark:border-emerald-700/60',
+    containerClass: '',
+    surahHeaderClass: '',
+    ayahHoverClass: 'hover:bg-slate-100',
+    activeAyahClass: 'bg-emerald-100 text-emerald-950 ring-1 ring-emerald-500',
+    hifzRangeClass: 'bg-emerald-50 border-b-2 border-emerald-400',
+    bgHex: '#FFFFFF',
+    textHex: '#0F172A',
+    borderHex: '#E2E8F0',
+    accentHex: '#047857',
+    surahHeaderBgHex: '#ECFDF5',
+    surahHeaderTextHex: '#065F46',
+    surahHeaderBorderHex: '#A7F3D0',
   },
   {
     id: 'cream',
@@ -245,4 +248,56 @@ export const QURAN_PAGE_THEMES: QuranPageTheme[] = [
   },
 ];
 
+export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
+  {
+    id: 'amiri-quran',
+    label: 'أميري قرآن',
+    description: 'خط مصحفي أصيل بتشكيل واضح',
+    fontFamily: "'Amiri Quran', 'Amiri', serif",
+    lineHeight: 2.55,
+    wordSpacing: '0.12em',
+  },
+  {
+    id: 'scheherazade',
+    label: 'شهرزاد',
+    description: 'نسخ كلاسيكي على نمط المصحف المدني',
+    fontFamily: "'Scheherazade New', 'Amiri', serif",
+    lineHeight: 2.35,
+    wordSpacing: '0.08em',
+  },
+  {
+    id: 'noto-naskh',
+    label: 'نوتو نسخ',
+    description: 'نسخ عصري واضح ومتوازن',
+    fontFamily: "'Noto Naskh Arabic', 'Amiri', serif",
+    lineHeight: 2.25,
+    wordSpacing: '0.05em',
+  },
+  {
+    id: 'amiri',
+    label: 'أميري تقليدي',
+    description: 'الخط الأميري الكلاسيكي للقراءة',
+    fontFamily: "'Amiri', serif",
+    lineHeight: 2.35,
+    wordSpacing: '0.1em',
+  },
+  {
+    id: 'lateef',
+    label: 'لطيف',
+    description: 'انسيابي ناعم وخفيف على العين',
+    fontFamily: "'Lateef', 'Amiri', serif",
+    lineHeight: 2.15,
+    wordSpacing: '0.06em',
+  },
+  {
+    id: 'harmattan',
+    label: 'هرمتان',
+    description: 'بسيط وسهل القراءة والحفظ',
+    fontFamily: "'Harmattan', 'Tajawal', sans-serif",
+    lineHeight: 2.15,
+    wordSpacing: '0.05em',
+  },
+];
+
 export const JUZ_NUMBERS = Array.from({ length: 30 }, (_, i) => i + 1);
+
