@@ -254,8 +254,8 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     label: 'أميري قرآن',
     description: 'خط مصحفي أصيل بتشكيل واضح',
     fontFamily: "'Amiri Quran', 'Amiri', serif",
-    lineHeight: 2.55,
-    wordSpacing: '0.12em',
+    lineHeight: 2.5,
+    wordSpacing: '0.04em',
   },
   {
     id: 'scheherazade',
@@ -263,7 +263,7 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     description: 'نسخ كلاسيكي على نمط المصحف المدني',
     fontFamily: "'Scheherazade New', 'Amiri', serif",
     lineHeight: 2.35,
-    wordSpacing: '0.08em',
+    wordSpacing: '0.03em',
   },
   {
     id: 'noto-naskh',
@@ -271,7 +271,7 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     description: 'نسخ عصري واضح ومتوازن',
     fontFamily: "'Noto Naskh Arabic', 'Amiri', serif",
     lineHeight: 2.25,
-    wordSpacing: '0.05em',
+    wordSpacing: '0.02em',
   },
   {
     id: 'amiri',
@@ -279,7 +279,7 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     description: 'الخط الأميري الكلاسيكي للقراءة',
     fontFamily: "'Amiri', serif",
     lineHeight: 2.35,
-    wordSpacing: '0.1em',
+    wordSpacing: '0.04em',
   },
   {
     id: 'lateef',
@@ -287,7 +287,7 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     description: 'انسيابي ناعم وخفيف على العين',
     fontFamily: "'Lateef', 'Amiri', serif",
     lineHeight: 2.15,
-    wordSpacing: '0.06em',
+    wordSpacing: '0.03em',
   },
   {
     id: 'harmattan',
@@ -295,7 +295,7 @@ export const QURAN_FONT_OPTIONS: QuranFontOption[] = [
     description: 'بسيط وسهل القراءة والحفظ',
     fontFamily: "'Harmattan', 'Tajawal', sans-serif",
     lineHeight: 2.15,
-    wordSpacing: '0.05em',
+    wordSpacing: '0.02em',
   },
 ];
 

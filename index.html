@@ -71,9 +71,10 @@
         .quran-text {
             font-family: var(--quran-font-family, 'Amiri Quran', 'Amiri', serif);
             line-height: var(--quran-line-height, 2.5);
-            word-spacing: var(--quran-word-spacing, 0.12em);
+            word-spacing: var(--quran-word-spacing, 0.05em);
             text-align: justify;
             text-justify: inter-word;
+            text-align-last: center;
             font-variant-ligatures: common-ligatures;
             direction: rtl;
         }
@@ -82,6 +83,14 @@
             background-color: #ffffff;
             color: #0f172a;
             border-color: #e2e8f0;
+            text-align: justify;
+            text-justify: inter-word;
+            text-align-last: center;
+        }
+
+        .ayah-inline {
+            box-decoration-break: clone;
+            -webkit-box-decoration-break: clone;
         }
 
         .ayah-number {
@@ -90,12 +99,13 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            border: 2px solid var(--accent);
+            border: 1.5px solid var(--accent);
             border-radius: 9999px;
-            margin: 0 0.4em;
+            margin: 0 0.22em;
             vertical-align: middle;
             user-select: none;
             color: var(--accent);
+            line-height: 1;
         }
 
         .juz-icon-container {

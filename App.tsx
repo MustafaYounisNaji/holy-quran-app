@@ -4074,13 +4074,16 @@ const App: React.FC = () => {
                 </div>
 
                 <div
-                  className={`quran-reading-page p-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text text-right overflow-x-hidden break-words transition-colors duration-200 ${activeQuranPageTheme.containerClass}`}
+                  className={`quran-reading-page px-3.5 py-4 sm:p-6 md:p-12 rounded-3xl shadow-sm border quran-text overflow-x-hidden break-words transition-colors duration-200 ${activeQuranPageTheme.containerClass}`}
                   style={
                     {
                       fontSize: `${fontSize}px`,
                       fontFamily: activeQuranFont.fontFamily,
                       lineHeight: activeQuranFont.lineHeight,
                       wordSpacing: activeQuranFont.wordSpacing,
+                      textAlign: 'justify',
+                      textJustify: 'inter-word',
+                      textAlignLast: 'center',
                       backgroundColor: activeQuranPageTheme.bgHex ?? '#FFFFFF',
                       color: activeQuranPageTheme.textHex ?? '#0F172A',
                       borderColor: activeQuranPageTheme.borderHex ?? '#E2E8F0',
@@ -4088,93 +4091,116 @@ const App: React.FC = () => {
                     } as React.CSSProperties
                   }
                 >
-                  {juzData?.ayahs.map((ayah, index) => {
-                    const prevAyah = index > 0 ? juzData.ayahs[index - 1] : null;
-                    const isNewSurah = !prevAyah || prevAyah.surah.number !== ayah.surah.number;
+                  {(() => {
+                    const surahGroups: { surah: Ayah['surah']; ayahs: Ayah[] }[] = [];
+                    (juzData?.ayahs || []).forEach((ayah) => {
+                      const last = surahGroups[surahGroups.length - 1];
+                      if (!last || last.surah.number !== ayah.surah.number) {
+                        surahGroups.push({ surah: ayah.surah, ayahs: [ayah] });
+                      } else {
+                        last.ayahs.push(ayah);
+                      }
+                    });
                     const minRange =
                       rangeStart !== null && rangeEnd !== null ? Math.min(rangeStart, rangeEnd) : null;
                     const maxRange =
                       rangeStart !== null && rangeEnd !== null ? Math.max(rangeStart, rangeEnd) : null;
-                    const isInHifzRange =
-                      activePattern === 'memorization' &&
-                      minRange !== null &&
-                      maxRange !== null &&
-                      ayah.number >= minRange &&
-                      ayah.number <= maxRange;
-                    const isBlurred = hideTextForTesting && !revealedAyahs.includes(ayah.number);
-                    const isBookmarked =
-                      settings.enableBookmarks &&
-                      progress.bookmarks.some((b) => b.id === `${ayah.juz}:${ayah.number}`);
 
-                    return (
-                      <React.Fragment key={ayah.number}>
-                        {isNewSurah && (
-                          <div
-                            className={`block my-6 py-3 px-4 rounded-xl border text-center transition-colors duration-200 ${activeQuranPageTheme.surahHeaderClass}`}
-                            style={{
-                              backgroundColor: activeQuranPageTheme.surahHeaderBgHex ?? '#ECFDF5',
-                              borderColor: activeQuranPageTheme.surahHeaderBorderHex ?? '#A7F3D0',
-                              color: activeQuranPageTheme.surahHeaderTextHex ?? '#065F46',
-                            }}
-                          >
-                            <span className="text-lg md:text-xl font-bold font-sans">
-                              {ayah.surah.name}
-                            </span>
-                          </div>
-                        )}
-                        <span
-                          ref={(el) => {
-                            ayahRefs.current[ayah.number] = el;
+                    return surahGroups.map((group) => (
+                      <section key={group.surah.number} className="mb-4 last:mb-0">
+                        <div
+                          className={`block my-5 first:mt-0 py-2.5 px-4 rounded-xl border text-center transition-colors duration-200 ${activeQuranPageTheme.surahHeaderClass}`}
+                          style={{
+                            textAlign: 'center',
+                            textAlignLast: 'center',
+                            backgroundColor: activeQuranPageTheme.surahHeaderBgHex ?? '#ECFDF5',
+                            borderColor: activeQuranPageTheme.surahHeaderBorderHex ?? '#A7F3D0',
+                            color: activeQuranPageTheme.surahHeaderTextHex ?? '#065F46',
                           }}
-                          onClick={() => playAyah(ayah)}
-                          className={`cursor-pointer transition-colors px-1.5 py-0.5 rounded-xl inline duration-200 ${
-                            activeAyah?.number === ayah.number
-                              ? activeQuranPageTheme.activeAyahClass
-                              : isInHifzRange
-                              ? activeQuranPageTheme.hifzRangeClass
-                              : activeQuranPageTheme.ayahHoverClass
-                          } ${
-                            focusedAyahNumber === ayah.number
-                              ? activeQuranPageTheme.id === 'night'
-                                ? 'ring-2 ring-amber-400 bg-amber-900/50 text-amber-50'
-                                : 'ring-2 ring-amber-400 bg-amber-100/80 text-slate-900'
-                              : ''
-                          }`}
                         >
-                          <span
-                            className={
-                              isBlurred
-                                ? 'blur-[6px] select-none hover:blur-none transition-all duration-200'
-                                : ''
-                            }
-                          >
-                            <HighlightedText text={ayah.text} term={highlightTerm} />
+                          <span className="text-lg md:text-xl font-bold font-sans">
+                            {group.surah.name}
                           </span>
-                          <span
-                            className="ayah-number"
-                            style={{
-                              width: `${Math.max(fontSize * 1.05, 30)}px`,
-                              height: `${Math.max(fontSize * 1.05, 30)}px`,
-                              fontSize: `${Math.max(fontSize * 0.4, 13)}px`,
-                            }}
-                          >
-                            {ayah.numberInSurah}
-                          </span>
-                          {isBookmarked && (
-                            <BookmarkCheck
-                              size={16}
-                              className={`inline-block align-middle ml-1 ${
-                                activeQuranPageTheme.id === 'night'
-                                  ? 'text-amber-400'
-                                  : 'text-amber-600'
-                              }`}
-                              aria-label="علامة وصول محفوظة"
-                            />
-                          )}
-                        </span>
-                      </React.Fragment>
-                    );
-                  })}
+                        </div>
+                        <p
+                          className="m-0"
+                          style={{
+                            textAlign: 'justify',
+                            textJustify: 'inter-word',
+                            textAlignLast: 'center',
+                          }}
+                        >
+                          {group.ayahs.map((ayah) => {
+                            const isInHifzRange =
+                              activePattern === 'memorization' &&
+                              minRange !== null &&
+                              maxRange !== null &&
+                              ayah.number >= minRange &&
+                              ayah.number <= maxRange;
+                            const isBlurred = hideTextForTesting && !revealedAyahs.includes(ayah.number);
+                            const isBookmarked =
+                              settings.enableBookmarks &&
+                              progress.bookmarks.some((b) => b.id === `${ayah.juz}:${ayah.number}`);
+
+                            return (
+                              <React.Fragment key={ayah.number}>
+                                <span
+                                  ref={(el) => {
+                                    ayahRefs.current[ayah.number] = el;
+                                  }}
+                                  onClick={() => playAyah(ayah)}
+                                  className={`ayah-inline cursor-pointer transition-colors px-0.5 py-0.5 rounded-md inline duration-200 ${
+                                    activeAyah?.number === ayah.number
+                                      ? activeQuranPageTheme.activeAyahClass
+                                      : isInHifzRange
+                                      ? activeQuranPageTheme.hifzRangeClass
+                                      : activeQuranPageTheme.ayahHoverClass
+                                  } ${
+                                    focusedAyahNumber === ayah.number
+                                      ? activeQuranPageTheme.id === 'night'
+                                        ? 'ring-2 ring-amber-400 bg-amber-900/50 text-amber-50'
+                                        : 'ring-2 ring-amber-400 bg-amber-100/80 text-slate-900'
+                                      : ''
+                                  }`}
+                                >
+                                  <span
+                                    className={
+                                      isBlurred
+                                        ? 'blur-[6px] select-none hover:blur-none transition-all duration-200'
+                                        : ''
+                                    }
+                                  >
+                                    <HighlightedText text={ayah.text} term={highlightTerm} />
+                                  </span>
+                                  <span
+                                    className="ayah-number"
+                                    style={{
+                                      width: `${Math.max(fontSize * 0.94, 26)}px`,
+                                      height: `${Math.max(fontSize * 0.94, 26)}px`,
+                                      fontSize: `${Math.max(fontSize * 0.36, 11.5)}px`,
+                                    }}
+                                  >
+                                    {ayah.numberInSurah}
+                                  </span>
+                                  {isBookmarked && (
+                                    <BookmarkCheck
+                                      size={15}
+                                      className={`inline-block align-middle ml-0.5 ${
+                                        activeQuranPageTheme.id === 'night'
+                                          ? 'text-amber-400'
+                                          : 'text-amber-600'
+                                      }`}
+                                      aria-label="علامة وصول محفوظة"
+                                    />
+                                  )}
+                                </span>{' '}
+                              </React.Fragment>
+                            );
+                          })}
+                        </p>
+                      </section>
+                    ));
+                  })()}
                 </div>
               </div>
             )}
