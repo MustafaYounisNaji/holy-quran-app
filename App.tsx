@@ -2292,14 +2292,16 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 transition-colors">
       <header className="bg-emerald-800 dark:bg-emerald-950 text-white border-b border-emerald-700/40 dark:border-emerald-900 sticky top-0 z-50">
-        <div className="container mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap gap-2 sm:gap-3 justify-between items-center">
+        <div className="container mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex flex-wrap gap-y-1.5 gap-x-2 sm:gap-3 justify-between items-center">
           <button
             type="button"
             onClick={() => setViewMode(ViewMode.JuzList)}
-            className="flex items-center gap-2 sm:gap-3 cursor-pointer text-right shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer text-right shrink-0"
           >
-            <BrandLogo size="sm" />
-            <span className="text-lg sm:text-xl font-bold whitespace-nowrap">مصحف الأجزاء</span>
+            <BrandLogo size="sm" className="!w-7 !h-7 sm:!w-9 sm:!h-9" />
+            <span className="text-[15px] sm:text-xl font-bold whitespace-nowrap leading-none">
+              مصحف الأجزاء
+            </span>
           </button>
 
           <div
@@ -2495,23 +2497,23 @@ const App: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <PWAInstallButton variant="header" />
             {!authUser && (
               <button
                 type="button"
                 onClick={() => setShowAuthPage(true)}
-                className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/70 hover:bg-emerald-900 border border-emerald-500/50 text-white transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+                className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-emerald-900/70 hover:bg-emerald-900 border border-emerald-500/50 text-white transition-colors flex items-center gap-1 text-[11px] sm:text-xs font-bold whitespace-nowrap"
                 title="تسجيل الدخول أو إنشاء حساب بحساب Google"
               >
-                <LogIn size={15} />
+                <LogIn size={14} />
                 <span className="whitespace-nowrap">دخول</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowAccountModal(true)}
-              className="px-2.5 sm:px-3 py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
+              className="p-1.5 sm:px-3 sm:py-2 rounded-lg bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50 transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap"
               title="حسابات القراء وعزل البيانات"
               aria-label="الحسابات"
             >
@@ -2519,11 +2521,11 @@ const App: React.FC = () => {
                 <img
                   src={authUser.photoURL}
                   alt={cloudDisplayName || authUser.displayName || 'المستخدم'}
-                  className="w-5 h-5 rounded-full"
+                  className="w-4 h-4 sm:w-5 sm:h-5 rounded-full"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <Users size={16} />
+                <Users size={15} />
               )}
               <span className="hidden md:inline max-w-[110px] truncate">
                 {authUser
@@ -2534,7 +2536,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAssistant((prev) => !prev)}
-              className={`px-2.5 sm:px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
+              className={`p-1.5 sm:px-3 sm:py-2 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
                 showAssistant
                   ? 'bg-white text-emerald-900'
                   : 'bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50'
@@ -2542,7 +2544,7 @@ const App: React.FC = () => {
               title="المساعد التدبري"
               aria-label="المساعد التدبري"
             >
-              <Sparkles size={16} />
+              <Sparkles size={15} />
               <span className="hidden lg:inline">المساعد</span>
             </button>
             <button
@@ -2568,7 +2570,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setDarkMode(!darkMode)}
-              className={`p-2 rounded-lg transition-colors ${
+              className={`p-1.5 sm:p-2 rounded-lg transition-colors ${
                 darkMode
                   ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                   : 'bg-emerald-900/60 hover:bg-emerald-900 text-emerald-50'
@@ -2576,29 +2578,29 @@ const App: React.FC = () => {
               title={darkMode ? 'الوضع الفاتح' : 'الوضع المظلم'}
               aria-label={darkMode ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع المظلم'}
             >
-              {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
 
-          <div className="flex md:hidden items-center gap-2 w-full order-2 pt-0.5">
+          <div className="flex md:hidden items-center gap-1.5 w-full order-2">
             <button
               type="button"
               onClick={() => setShowPrayerTimes(true)}
-              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors flex items-center justify-center gap-2 text-sm font-bold whitespace-nowrap"
+              className="flex-1 py-1 px-2 rounded-lg bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200/90 shadow-xs transition-colors flex items-center justify-center gap-1.5 text-[12px] font-bold whitespace-nowrap leading-tight"
               title="مواقيت الصلوات الخمس"
               aria-label="مواقيت الصلاة"
             >
-              <Clock size={18} className="text-emerald-700 shrink-0" />
+              <Clock size={14} className="text-emerald-700 shrink-0" />
               <span>مواقيت الصلاة</span>
             </button>
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200 shadow-sm transition-colors flex items-center justify-center gap-2 text-sm font-bold whitespace-nowrap"
+              className="flex-1 py-1 px-2 rounded-lg bg-white text-emerald-950 hover:bg-emerald-50 border border-emerald-200/90 shadow-xs transition-colors flex items-center justify-center gap-1.5 text-[12px] font-bold whitespace-nowrap leading-tight"
               title="الإعدادات"
               aria-label="الإعدادات"
             >
-              <Settings size={18} className="text-emerald-700 shrink-0" />
+              <Settings size={14} className="text-emerald-700 shrink-0" />
               <span>الإعدادات</span>
             </button>
             <button
@@ -2614,7 +2616,7 @@ const App: React.FC = () => {
                   return next;
                 });
               }}
-              className={`min-h-[40px] px-3 py-2 rounded-xl border transition-colors flex items-center justify-center gap-1.5 text-sm font-bold whitespace-nowrap shrink-0 ${
+              className={`py-1 px-2.5 rounded-lg border transition-colors flex items-center justify-center gap-1 text-[12px] font-bold whitespace-nowrap shrink-0 leading-tight ${
                 mobileSearchOpen
                   ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
                   : 'bg-emerald-900/75 hover:bg-emerald-900 text-white border-emerald-500/60'
@@ -2622,7 +2624,7 @@ const App: React.FC = () => {
               title="البحث في القرآن"
               aria-label="البحث في القرآن"
             >
-              {mobileSearchOpen ? <X size={17} /> : <SearchIcon size={17} />}
+              {mobileSearchOpen ? <X size={14} /> : <SearchIcon size={14} />}
               <span>بحث</span>
             </button>
           </div>
