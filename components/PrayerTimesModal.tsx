@@ -10,6 +10,11 @@ import {
   AlertCircle,
   RefreshCw,
   Bell,
+  BellOff,
+  Pencil,
+  RotateCcw,
+  Plus,
+  Minus,
   Volume2,
   Volume1,
   VolumeX,
@@ -17,12 +22,19 @@ import {
   Square,
 } from 'lucide-react';
 import {
+  DEFAULT_PRAYER_OFFSETS,
+  FivePrayerId,
+  MAX_PRAYER_OFFSET_MINUTES,
   PRESET_PRAYER_CITIES,
   PrayerLocation,
   PrayerPrefs,
   PrayerTimesResult,
   WaqfAuthority,
+  applyPrayerOffsets,
+  clampOffsetMinutes,
+  computeOffsetForCustomTime,
   fetchPrayerTimes,
+  formatOffsetLabel,
   getNextPrayerCountdown,
   reverseGeocodeLocation,
   searchPrayerCities,
@@ -50,7 +62,15 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
   onChangePrayerPrefs,
   isTakbirPlaying,
 }) => {
-  const { waqf, location, takbirEnabled, takbirVolume, desktopNotificationEnabled } = prayerPrefs;
+  const {
+    waqf,
+    location,
+    takbirEnabled,
+    takbirVolume,
+    desktopNotificationEnabled,
+    prayerAlerts,
+    prayerOffsets,
+  } = prayerPrefs;
 
   const [prayerResult, setPrayerResult] = useState<PrayerTimesResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -62,6 +82,7 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
   const [locatingGps, setLocatingGps] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [editingPrayerId, setEditingPrayerId] = useState<FivePrayerId | null>(null);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
     () => getBrowserNotificationPermission()
   );
@@ -222,9 +243,44 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
     }
   };
 
+  const handleToggleSinglePrayerAlert = (id: FivePrayerId) => {
+    const currentlyActive = takbirEnabled && Boolean(prayerAlerts[id]);
+    const nextAlerts = { ...prayerAlerts, [id]: !currentlyActive };
+    updatePrefs({
+      takbirEnabled: !currentlyActive ? true : takbirEnabled,
+      prayerAlerts: nextAlerts,
+    });
+  };
+
+  const handleAdjustPrayerOffset = (id: FivePrayerId, nextOffset: number) => {
+    const clamped = clampOffsetMinutes(nextOffset);
+    updatePrefs({
+      prayerOffsets: {
+        ...prayerOffsets,
+        [id]: clamped,
+      },
+    });
+  };
+
+  const handleResetAllOffsets = () => {
+    updatePrefs({
+      prayerOffsets: { ...DEFAULT_PRAYER_OFFSETS },
+    });
+    setEditingPrayerId(null);
+  };
+
   if (!isOpen) return null;
 
-  const countdown = prayerResult ? getNextPrayerCountdown(prayerResult.prayers, now) : null;
+  const displayedPrayers = prayerResult
+    ? applyPrayerOffsets(prayerResult.prayers, prayerOffsets)
+    : [];
+  const hasAnyOffset = Object.values(prayerOffsets).some((v) => v !== 0);
+  const enabledAlertsCount = takbirEnabled
+    ? Object.values(prayerAlerts).filter(Boolean).length
+    : 0;
+  const countdown = displayedPrayers.length
+    ? getNextPrayerCountdown(displayedPrayers, now)
+    : null;
   const presetMatchIndex = PRESET_PRAYER_CITIES.findIndex(
     (c) =>
       c.name === location.name &&
@@ -486,56 +542,228 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
             </div>
           ) : prayerResult ? (
             <div className="space-y-2" aria-label="الصلوات الخمس المفروضة">
-              {prayerResult.prayers.map((prayer) => {
+              {displayedPrayers.map((prayer) => {
                 const isNext = countdown?.nextPrayer.id === prayer.id;
+                const isAlertOn = takbirEnabled && Boolean(prayerAlerts[prayer.id]);
+                const offset = prayer.offsetMinutes ?? 0;
+                const isEditing = editingPrayerId === prayer.id;
+                const originalTime24 = prayer.originalTime24 || prayer.time24;
+
                 return (
                   <div
                     key={prayer.id}
-                    className={`px-4 py-3 rounded-xl border flex items-center justify-between gap-4 transition-colors ${
+                    className={`rounded-xl border transition-colors overflow-hidden ${
                       isNext
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700'
                         : 'bg-slate-50/80 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center tabular-nums shrink-0 ${
-                          isNext
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {prayer.order}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                          {prayer.label}
+                    <div className="px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center tabular-nums shrink-0 ${
+                            isNext
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {prayer.order}
                         </span>
-                        {isNext && (
-                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                            · التالية
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                              {prayer.label}
+                            </span>
+                            {isNext && (
+                              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                · التالية
+                              </span>
+                            )}
+                            {offset !== 0 && (
+                              <span
+                                className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 tabular-nums"
+                                dir="ltr"
+                              >
+                                {formatOffsetLabel(offset)}
+                              </span>
+                            )}
+                          </div>
+                          {offset !== 0 && prayer.originalTime12 && (
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              التلقائي: {prayer.originalTime12}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <div className="flex flex-col items-end tabular-nums leading-tight ml-0.5">
+                          <span
+                            className={`text-sm sm:text-base font-bold ${
+                              isNext
+                                ? 'text-emerald-800 dark:text-emerald-300'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {prayer.time12}
                           </span>
-                        )}
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                            {prayer.time24}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingPrayerId((prev) => (prev === prayer.id ? null : prayer.id))
+                          }
+                          className={`p-2 rounded-lg border transition-colors ${
+                            isEditing
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : offset !== 0
+                              ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700 hover:bg-amber-100'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400 hover:text-emerald-700'
+                          }`}
+                          title={`تعديل وقت صلاة ${prayer.label}`}
+                          aria-label={`تعديل وقت صلاة ${prayer.label}`}
+                          aria-expanded={isEditing}
+                        >
+                          <Pencil size={15} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSinglePrayerAlert(prayer.id)}
+                          className={`p-2 rounded-lg border transition-colors ${
+                            isAlertOn
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200/70'
+                              : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 hover:text-slate-700 dark:hover:text-slate-300'
+                          }`}
+                          title={
+                            isAlertOn
+                              ? `إيقاف إشعار صلاة ${prayer.label}`
+                              : `تفعيل إشعار صلاة ${prayer.label}`
+                          }
+                          aria-label={
+                            isAlertOn
+                              ? `إيقاف إشعار صلاة ${prayer.label}`
+                              : `تفعيل إشعار صلاة ${prayer.label}`
+                          }
+                          aria-pressed={isAlertOn}
+                        >
+                          {isAlertOn ? <Bell size={15} /> : <BellOff size={15} />}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-baseline gap-2.5 tabular-nums">
-                      <span
-                        className={`text-base sm:text-lg font-bold ${
-                          isNext
-                            ? 'text-emerald-800 dark:text-emerald-300'
-                            : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {prayer.time12}
-                      </span>
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {prayer.time24}
-                      </span>
-                    </div>
+                    {isEditing && (
+                      <div className="px-3 sm:px-4 py-3 border-t border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/70 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                            تعديل وقت صلاة {prayer.label}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <label
+                              htmlFor={`custom-time-${prayer.id}`}
+                              className="text-[11px] text-slate-500 dark:text-slate-400"
+                            >
+                              الوقت المخصص:
+                            </label>
+                            <input
+                              id={`custom-time-${prayer.id}`}
+                              type="time"
+                              value={prayer.time24}
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                const nextOffset = computeOffsetForCustomTime(
+                                  originalTime24,
+                                  e.target.value
+                                );
+                                handleAdjustPrayerOffset(prayer.id, nextOffset);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              dir="ltr"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPrayerOffset(prayer.id, offset - 5)}
+                              disabled={offset <= -MAX_PRAYER_OFFSET_MINUTES}
+                              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 tabular-nums"
+                              dir="ltr"
+                            >
+                              -5
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPrayerOffset(prayer.id, offset - 1)}
+                              disabled={offset <= -MAX_PRAYER_OFFSET_MINUTES}
+                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                              aria-label="إنقاص دقيقة واحدة"
+                              title="إنقاص دقيقة"
+                            >
+                              <Minus size={13} />
+                            </button>
+                            <span
+                              className="min-w-[3.8rem] text-center text-xs font-bold text-emerald-800 dark:text-emerald-300 tabular-nums"
+                              dir="ltr"
+                            >
+                              {formatOffsetLabel(offset)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPrayerOffset(prayer.id, offset + 1)}
+                              disabled={offset >= MAX_PRAYER_OFFSET_MINUTES}
+                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                              aria-label="زيادة دقيقة واحدة"
+                              title="زيادة دقيقة"
+                            >
+                              <Plus size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPrayerOffset(prayer.id, offset + 5)}
+                              disabled={offset >= MAX_PRAYER_OFFSET_MINUTES}
+                              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 tabular-nums"
+                              dir="ltr"
+                            >
+                              +5
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustPrayerOffset(prayer.id, 0)}
+                            disabled={offset === 0}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 inline-flex items-center gap-1"
+                          >
+                            <RotateCcw size={11} />
+                            <span>إعادة للتلقائي</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>اضغط على أيقونة الجرس بجانب كل صلاة لتفعيل أو إيقاف إشعارها منفردة.</span>
+                {hasAnyOffset && (
+                  <button
+                    type="button"
+                    onClick={handleResetAllOffsets}
+                    className="text-emerald-700 dark:text-emerald-400 font-bold hover:underline inline-flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw size={11} />
+                    <span>إعادة ضبط الأوقات</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -551,7 +779,9 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
                     إشعار التكبير بوقت الصلاة
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    تشغيل التكبير (الله أكبر) تلقائياً عند دخول وقت كل صلاة
+                    {takbirEnabled
+                      ? `مفعّل لـ ${enabledAlertsCount} من 5 صلوات — يمكنك تخصيص كل صلاة من الأعلى`
+                      : 'الإشعارات الصوتية متوقفة لجميع الصلوات'}
                   </p>
                 </div>
               </div>

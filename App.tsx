@@ -94,6 +94,7 @@ import { QuranFontPicker } from './components/QuranFontPicker';
 import {
   PrayerPrefs,
   PrayerTimeEntry,
+  applyPrayerOffsets,
   fetchPrayerTimes,
   getPrayerDateKey,
   hasNotifiedPrayer,
@@ -856,11 +857,13 @@ const App: React.FC = () => {
         }
       }
 
+      const adjustedPrayers = applyPrayerOffsets(todaysPrayers, currentPrefs.prayerOffsets);
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const matched = todaysPrayers.find((p) => p.minutesFromMidnight === nowMinutes);
+      const matched = adjustedPrayers.find((p) => p.minutesFromMidnight === nowMinutes);
       if (!matched) return;
+      if (!currentPrefs.prayerAlerts[matched.id]) return;
 
-      const notifyKey = `${dateKey}:${matched.id}:${currentPrefs.waqf}:${currentPrefs.location.latitude.toFixed(
+      const notifyKey = `${dateKey}:${matched.id}:${matched.minutesFromMidnight}:${currentPrefs.waqf}:${currentPrefs.location.latitude.toFixed(
         2
       )},${currentPrefs.location.longitude.toFixed(2)}`;
       if (hasNotifiedPrayer(notifyKey)) return;

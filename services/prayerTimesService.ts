@@ -10,6 +10,9 @@ export interface PrayerLocation {
   source: 'preset' | 'gps' | 'search';
 }
 
+export type PrayerAlertsMap = Record<FivePrayerId, boolean>;
+export type PrayerOffsetsMap = Record<FivePrayerId, number>;
+
 export interface PrayerTimeEntry {
   id: FivePrayerId;
   order: number;
@@ -17,6 +20,9 @@ export interface PrayerTimeEntry {
   time24: string;
   time12: string;
   minutesFromMidnight: number;
+  originalTime24?: string;
+  originalTime12?: string;
+  offsetMinutes?: number;
 }
 
 export interface PrayerTimesResult {
@@ -36,6 +42,8 @@ export interface PrayerPrefs {
   takbirEnabled: boolean;
   takbirVolume: number; // 0 to 1
   desktopNotificationEnabled: boolean;
+  prayerAlerts: PrayerAlertsMap;
+  prayerOffsets: PrayerOffsetsMap;
 }
 
 export const PRESET_PRAYER_CITIES: PrayerLocation[] = [
@@ -75,6 +83,55 @@ export const PRESET_PRAYER_CITIES: PrayerLocation[] = [
 const PRAYER_PREFS_STORAGE_KEY = 'quran_prayer_prefs_v1';
 const TAKBIR_NOTIFIED_STORAGE_KEY = 'quran_takbir_notified_v1';
 
+export const MAX_PRAYER_OFFSET_MINUTES = 180;
+
+export const DEFAULT_PRAYER_ALERTS: PrayerAlertsMap = {
+  Fajr: true,
+  Dhuhr: true,
+  Asr: true,
+  Maghrib: true,
+  Isha: true,
+};
+
+export const DEFAULT_PRAYER_OFFSETS: PrayerOffsetsMap = {
+  Fajr: 0,
+  Dhuhr: 0,
+  Asr: 0,
+  Maghrib: 0,
+  Isha: 0,
+};
+
+const FIVE_PRAYER_IDS: FivePrayerId[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+
+export const clampOffsetMinutes = (val: unknown): number => {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  return Math.max(-MAX_PRAYER_OFFSET_MINUTES, Math.min(MAX_PRAYER_OFFSET_MINUTES, Math.round(val)));
+};
+
+const sanitizePrayerAlerts = (raw: any): PrayerAlertsMap => {
+  const result: PrayerAlertsMap = { ...DEFAULT_PRAYER_ALERTS };
+  if (raw && typeof raw === 'object') {
+    for (const id of FIVE_PRAYER_IDS) {
+      if (typeof raw[id] === 'boolean') {
+        result[id] = raw[id];
+      }
+    }
+  }
+  return result;
+};
+
+const sanitizePrayerOffsets = (raw: any): PrayerOffsetsMap => {
+  const result: PrayerOffsetsMap = { ...DEFAULT_PRAYER_OFFSETS };
+  if (raw && typeof raw === 'object') {
+    for (const id of FIVE_PRAYER_IDS) {
+      if (typeof raw[id] === 'number' && Number.isFinite(raw[id])) {
+        result[id] = clampOffsetMinutes(raw[id]);
+      }
+    }
+  }
+  return result;
+};
+
 const clampVolume = (val: unknown, fallback = 0.7): number => {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.max(0, Math.min(1, val));
@@ -97,6 +154,8 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
     takbirEnabled: true,
     takbirVolume: 0.7,
     desktopNotificationEnabled: false,
+    prayerAlerts: { ...DEFAULT_PRAYER_ALERTS },
+    prayerOffsets: { ...DEFAULT_PRAYER_OFFSETS },
   };
   try {
     const raw = localStorage.getItem(PRAYER_PREFS_STORAGE_KEY);
@@ -110,6 +169,8 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
       typeof parsed?.desktopNotificationEnabled === 'boolean'
         ? parsed.desktopNotificationEnabled
         : false;
+    const prayerAlerts = sanitizePrayerAlerts(parsed?.prayerAlerts);
+    const prayerOffsets = sanitizePrayerOffsets(parsed?.prayerOffsets);
     const loc = parsed?.location;
     if (
       loc &&
@@ -124,6 +185,8 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
         takbirEnabled,
         takbirVolume,
         desktopNotificationEnabled,
+        prayerAlerts,
+        prayerOffsets,
         location: {
           name: loc.name,
           country: typeof loc.country === 'string' ? loc.country : undefined,
@@ -141,6 +204,8 @@ export const loadPrayerPrefs = (): PrayerPrefs => {
       takbirEnabled,
       takbirVolume,
       desktopNotificationEnabled,
+      prayerAlerts,
+      prayerOffsets,
       location: PRESET_PRAYER_CITIES[0],
     };
   } catch {
@@ -155,6 +220,8 @@ export const savePrayerPrefs = (prefs: PrayerPrefs): void => {
       JSON.stringify({
         ...prefs,
         takbirVolume: clampVolume(prefs.takbirVolume, 0.7),
+        prayerAlerts: sanitizePrayerAlerts(prefs.prayerAlerts),
+        prayerOffsets: sanitizePrayerOffsets(prefs.prayerOffsets),
       })
     );
   } catch {
@@ -208,12 +275,62 @@ const toMinutes = (time24: string): number => {
   return h * 60 + m;
 };
 
+const minutesToTime24 = (totalMinutes: number): string => {
+  const wrapped = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(wrapped / 60);
+  const m = wrapped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+};
+
 const format12hArabic = (time24: string): string => {
   const [hRaw, mRaw] = time24.split(':').map((n) => parseInt(n, 10));
   if (!Number.isFinite(hRaw) || !Number.isFinite(mRaw)) return time24;
   const period = hRaw >= 12 ? 'م' : 'ص';
   const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
   return `${h12}:${String(mRaw).padStart(2, '0')} ${period}`;
+};
+
+export const formatOffsetLabel = (offset: number): string => {
+  const safe = clampOffsetMinutes(offset);
+  if (safe === 0) return 'تلقائي';
+  return safe > 0 ? `+${safe} د` : `${safe} د`;
+};
+
+export const applyPrayerOffsets = (
+  prayers: PrayerTimeEntry[],
+  offsets: PrayerOffsetsMap
+): PrayerTimeEntry[] => {
+  return prayers.map((prayer) => {
+    const offsetMinutes = clampOffsetMinutes(offsets?.[prayer.id] ?? 0);
+    if (offsetMinutes === 0) {
+      return {
+        ...prayer,
+        originalTime24: prayer.time24,
+        originalTime12: prayer.time12,
+        offsetMinutes: 0,
+      };
+    }
+    const adjustedMinutes = ((prayer.minutesFromMidnight + offsetMinutes) % 1440 + 1440) % 1440;
+    const adjusted24 = minutesToTime24(adjustedMinutes);
+    return {
+      ...prayer,
+      originalTime24: prayer.time24,
+      originalTime12: prayer.time12,
+      offsetMinutes,
+      minutesFromMidnight: adjustedMinutes,
+      time24: adjusted24,
+      time12: format12hArabic(adjusted24),
+    };
+  });
+};
+
+export const computeOffsetForCustomTime = (originalTime24: string, targetTime24: string): number => {
+  const orig = toMinutes(originalTime24);
+  const target = toMinutes(targetTime24);
+  let diff = target - orig;
+  if (diff > 720) diff -= 1440;
+  if (diff < -720) diff += 1440;
+  return clampOffsetMinutes(diff);
 };
 
 const formatDateParam = (date: Date): string => {
