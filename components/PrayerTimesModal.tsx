@@ -28,6 +28,7 @@ import {
   PRESET_PRAYER_CITIES,
   PrayerLocation,
   PrayerPrefs,
+  PrayerTimeEntry,
   PrayerTimesResult,
   WaqfAuthority,
   applyPrayerOffsets,
@@ -40,6 +41,7 @@ import {
   searchPrayerCities,
 } from '../services/prayerTimesService';
 import {
+  BrowserNotificationResult,
   getBrowserNotificationPermission,
   playTakbir,
   requestBrowserNotificationPermission,
@@ -53,6 +55,7 @@ interface PrayerTimesModalProps {
   prayerPrefs: PrayerPrefs;
   onChangePrayerPrefs: (next: PrayerPrefs) => void;
   isTakbirPlaying: boolean;
+  onTestPrayerAlert?: (prayer: PrayerTimeEntry) => Promise<BrowserNotificationResult>;
 }
 
 export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
@@ -61,6 +64,7 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
   prayerPrefs,
   onChangePrayerPrefs,
   isTakbirPlaying,
+  onTestPrayerAlert,
 }) => {
   const {
     waqf,
@@ -225,21 +229,55 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
   };
 
   const handleToggleBrowserNotification = async () => {
-    if (desktopNotificationEnabled) {
+    if (desktopNotificationEnabled && notifPermission === 'granted') {
       updatePrefs({ desktopNotificationEnabled: false });
-      setNotifFeedback(null);
+      setNotifFeedback('تم إيقاف إشعارات المتصفح.');
       return;
     }
     const perm = await requestBrowserNotificationPermission();
     setNotifPermission(perm);
     if (perm === 'granted') {
       updatePrefs({ desktopNotificationEnabled: true });
-      setNotifFeedback('تم تفعيل إشعارات المتصفح بنجاح.');
+      setNotifFeedback('تم تفعيل إشعارات المتصفح بنجاح. يمكنك تجربتها بالزر أدناه.');
     } else if (perm === 'denied') {
       updatePrefs({ desktopNotificationEnabled: false });
-      setNotifFeedback('تم رفض إذن الإشعارات من إعدادات المتصفح.');
+      setNotifFeedback(
+        'إذن الإشعارات مرفوض من المتصفح. افتح إعدادات الموقع في المتصفح واسمح بالإشعارات.'
+      );
     } else {
       setNotifFeedback('متصفحك لا يدعم إشعارات سطح المكتب هنا.');
+    }
+  };
+
+  const handleFullTestAlert = async () => {
+    const sample =
+      countdown?.nextPrayer ||
+      displayedPrayers[0] || {
+        id: 'Dhuhr' as FivePrayerId,
+        order: 2,
+        label: 'الظهر',
+        time24: '12:00',
+        time12: '12:00 م',
+        minutesFromMidnight: 720,
+      };
+    if (!onTestPrayerAlert) {
+      await handlePreviewTakbir();
+      return;
+    }
+    setNotifFeedback(null);
+    const notifRes = await onTestPrayerAlert(sample);
+    if (notifRes.shown) {
+      setNotifFeedback('تم إرسال إشعار تجريبي وتشغيل التكبير — إذا ظهر لديك فالإشعارات جاهزة.');
+    } else if (notifRes.reason === 'denied') {
+      setNotifFeedback(
+        'تم تشغيل التنبيه داخل التطبيق فقط لأن إذن إشعارات المتصفح مرفوض في إعدادات هاتفك.'
+      );
+    } else if (notifRes.reason === 'default') {
+      setNotifFeedback(
+        'تم تشغيل التنبيه داخل التطبيق فقط — اضغط «تفعيل إشعار المتصفح» ليظهر على شاشة الهاتف.'
+      );
+    } else {
+      setNotifFeedback('تم تشغيل التنبيه داخل التطبيق مع التكبير.');
     }
   };
 
@@ -875,6 +913,8 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
                       className={`px-3 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                         desktopNotificationEnabled && notifPermission === 'granted'
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                          : notifPermission === 'denied'
+                          ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-700 dark:text-red-300'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-500'
                       }`}
                     >
@@ -882,17 +922,37 @@ export const PrayerTimesModal: React.FC<PrayerTimesModalProps> = ({
                       <span>
                         {desktopNotificationEnabled && notifPermission === 'granted'
                           ? 'إشعار المتصفح مفعّل'
+                          : notifPermission === 'denied'
+                          ? 'الإذن مرفوض (راجع الإعدادات)'
                           : 'تفعيل إشعار المتصفح'}
                       </span>
+                    </button>
+                  )}
+
+                  {onTestPrayerAlert && (
+                    <button
+                      type="button"
+                      onClick={handleFullTestAlert}
+                      className="px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Bell size={13} />
+                      <span>اختبار الإشعار الآن</span>
                     </button>
                   )}
                 </div>
 
                 {notifFeedback && (
-                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 leading-relaxed">
                     {notifFeedback}
                   </p>
                 )}
+
+                <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2 leading-relaxed">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                  <span>
+                    ملاحظة للهاتف: لأن التطبيق يعمل عبر المتصفح، يعمل التنبيه والتكبير تلقائياً طالما الصفحة مفتوحة (في المتصفح أو بعد تثبيت التطبيق) مع السماح بإشعارات المتصفح. المتصفحات توقف المنبهات عند إغلاق التطبيق بالكامل.
+                  </span>
+                </div>
               </div>
             )}
           </div>

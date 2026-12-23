@@ -82,6 +82,7 @@ export const PRESET_PRAYER_CITIES: PrayerLocation[] = [
 
 const PRAYER_PREFS_STORAGE_KEY = 'quran_prayer_prefs_v1';
 const TAKBIR_NOTIFIED_STORAGE_KEY = 'quran_takbir_notified_v1';
+const PRAYER_TIMES_CACHE_STORAGE_KEY = 'quran_prayer_times_cache_v1';
 
 export const MAX_PRAYER_OFFSET_MINUTES = 180;
 
@@ -146,6 +147,40 @@ const FIVE_PRAYER_LABELS: { id: FivePrayerId; label: string; order: number }[] =
 ];
 
 const prayerCache = new Map<string, PrayerTimesResult>();
+
+const readPersistedPrayerCache = (cacheKey: string): PrayerTimesResult | null => {
+  try {
+    const raw = localStorage.getItem(PRAYER_TIMES_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const entry = parsed?.[cacheKey];
+    if (entry && Array.isArray(entry.prayers) && entry.prayers.length === 5) {
+      return entry as PrayerTimesResult;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const writePersistedPrayerCache = (cacheKey: string, result: PrayerTimesResult): void => {
+  try {
+    const raw = localStorage.getItem(PRAYER_TIMES_CACHE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const store: Record<string, PrayerTimesResult> =
+      parsed && typeof parsed === 'object' ? parsed : {};
+    store[cacheKey] = result;
+    const keys = Object.keys(store);
+    if (keys.length > 6) {
+      for (const oldKey of keys.slice(0, keys.length - 6)) {
+        delete store[oldKey];
+      }
+    }
+    localStorage.setItem(PRAYER_TIMES_CACHE_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage write errors
+  }
+};
 
 export const loadPrayerPrefs = (): PrayerPrefs => {
   const fallback: PrayerPrefs = {
@@ -356,6 +391,12 @@ export const fetchPrayerTimes = async ({
   const cached = prayerCache.get(cacheKey);
   if (cached) return cached;
 
+  const persisted = readPersistedPrayerCache(cacheKey);
+  if (persisted) {
+    prayerCache.set(cacheKey, persisted);
+    return persisted;
+  }
+
   // Sunni Waqf: Muslim World League (18° Fajr, 0° Sunset Maghrib, 17° Isha, Standard Asr)
   // Shia Waqf: Jafari / Leva Institute (16° Fajr, 4° below horizon Maghrib, 14° Isha, Jafari Midnight)
   const method = waqf === 'shia' ? 0 : 3;
@@ -413,6 +454,7 @@ export const fetchPrayerTimes = async ({
   };
 
   prayerCache.set(cacheKey, result);
+  writePersistedPrayerCache(cacheKey, result);
   return result;
 };
 

@@ -108,6 +108,7 @@ import {
   showBrowserPrayerNotification,
   stopTakbir,
   subscribeTakbirPlayback,
+  unlockTakbirAudio,
 } from './services/takbirAudioService';
 import {
   fetchJuz,
@@ -825,13 +826,65 @@ const App: React.FC = () => {
     safePauseRef.current = safePause;
   }, [safePause]);
 
-  // Background prayer-time scheduler for Takbir notification
+  // Unlock Takbir audio on first user interaction so mobile browsers allow scheduled playback
+  useEffect(() => {
+    const handleFirstGesture = () => {
+      unlockTakbirAudio().then((ok) => {
+        if (ok) {
+          window.removeEventListener('pointerdown', handleFirstGesture);
+          window.removeEventListener('touchstart', handleFirstGesture);
+          window.removeEventListener('keydown', handleFirstGesture);
+        }
+      });
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('touchstart', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('touchstart', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, []);
+
+  const prayerOffsetsKey = JSON.stringify(prayerPrefs.prayerOffsets);
+  const prayerAlertsKey = JSON.stringify(prayerPrefs.prayerAlerts);
+
+  // Background prayer-time scheduler for Takbir & OS notification
   useEffect(() => {
     if (!prayerPrefs.takbirEnabled) return;
 
     let cancelled = false;
     let cachedDateKey = '';
     let todaysPrayers: PrayerTimeEntry[] = [];
+    let exactTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const clearExactTimer = () => {
+      if (exactTimeout !== null) {
+        clearTimeout(exactTimeout);
+        exactTimeout = null;
+      }
+    };
+
+    const scheduleExactNext = (adjustedPrayers: PrayerTimeEntry[], now: Date) => {
+      clearExactTimer();
+      const nowMsOfDay =
+        ((now.getHours() * 60 + now.getMinutes()) * 60 + now.getSeconds()) * 1000 +
+        now.getMilliseconds();
+      const currentPrefs = prayerPrefsRef.current;
+
+      const upcoming = adjustedPrayers
+        .filter((p) => currentPrefs.prayerAlerts[p.id])
+        .map((p) => p.minutesFromMidnight * 60 * 1000 - nowMsOfDay)
+        .filter((delta) => delta > 0)
+        .sort((a, b) => a - b)[0];
+
+      if (typeof upcoming === 'number' && upcoming < 24 * 60 * 60 * 1000) {
+        exactTimeout = setTimeout(() => {
+          checkPrayerTimes();
+        }, upcoming + 250);
+      }
+    };
 
     const checkPrayerTimes = async () => {
       if (cancelled) return;
@@ -858,10 +911,17 @@ const App: React.FC = () => {
       }
 
       const adjustedPrayers = applyPrayerOffsets(todaysPrayers, currentPrefs.prayerOffsets);
+      scheduleExactNext(adjustedPrayers, now);
+
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const matched = adjustedPrayers.find((p) => p.minutesFromMidnight === nowMinutes);
+      // 5-minute catch-up window so throttled/backgrounded mobile timers never miss an Adhan
+      const matched = adjustedPrayers.find(
+        (p) =>
+          currentPrefs.prayerAlerts[p.id] &&
+          nowMinutes >= p.minutesFromMidnight &&
+          nowMinutes <= p.minutesFromMidnight + 5
+      );
       if (!matched) return;
-      if (!currentPrefs.prayerAlerts[matched.id]) return;
 
       const notifyKey = `${dateKey}:${matched.id}:${matched.minutesFromMidnight}:${currentPrefs.waqf}:${currentPrefs.location.latitude.toFixed(
         2
@@ -879,27 +939,49 @@ const App: React.FC = () => {
       const playRes = await playTakbir(currentPrefs.takbirVolume);
       setTakbirAutoplayBlocked(playRes.blocked);
 
-      if (currentPrefs.desktopNotificationEnabled) {
+      const notifPerm =
+        typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+      if (currentPrefs.desktopNotificationEnabled || notifPerm === 'granted') {
         showBrowserPrayerNotification({
           prayerLabel: matched.label,
           time12: matched.time12,
           locationName: currentPrefs.location.name,
           waqfLabel: currentPrefs.waqf === 'shia' ? 'الوقف الشيعي' : 'الوقف السني',
+          // If Takbir audio played cleanly, vibrate/show quietly; if blocked by mobile browser, let OS sound alert the user
+          silent: playRes.played,
         });
       }
     };
 
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') {
+        checkPrayerTimes();
+      }
+    };
+
     checkPrayerTimes();
-    const interval = setInterval(checkPrayerTimes, 15000);
+    const interval = setInterval(checkPrayerTimes, 10000);
+    document.addEventListener('visibilitychange', handleWake);
+    window.addEventListener('focus', checkPrayerTimes);
+    window.addEventListener('pageshow', checkPrayerTimes);
+    window.addEventListener('online', checkPrayerTimes);
+
     return () => {
       cancelled = true;
+      clearExactTimer();
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleWake);
+      window.removeEventListener('focus', checkPrayerTimes);
+      window.removeEventListener('pageshow', checkPrayerTimes);
+      window.removeEventListener('online', checkPrayerTimes);
     };
   }, [
     prayerPrefs.takbirEnabled,
     prayerPrefs.waqf,
     prayerPrefs.location.latitude,
     prayerPrefs.location.longitude,
+    prayerOffsetsKey,
+    prayerAlertsKey,
   ]);
 
   const stopPlayback = useCallback(async () => {
@@ -4458,6 +4540,22 @@ const App: React.FC = () => {
         prayerPrefs={prayerPrefs}
         onChangePrayerPrefs={setPrayerPrefs}
         isTakbirPlaying={takbirPlaying}
+        onTestPrayerAlert={async (samplePrayer) => {
+          setActivePrayerAlert(samplePrayer);
+          if (isPlayingRef.current) {
+            await safePauseRef.current();
+            setIsPlaying(false);
+          }
+          const playRes = await playTakbir(prayerPrefs.takbirVolume);
+          setTakbirAutoplayBlocked(playRes.blocked);
+          return showBrowserPrayerNotification({
+            prayerLabel: samplePrayer.label,
+            time12: samplePrayer.time12,
+            locationName: prayerPrefs.location.name,
+            waqfLabel: prayerPrefs.waqf === 'shia' ? 'الوقف الشيعي' : 'الوقف السني',
+            silent: playRes.played,
+          });
+        }}
       />
 
       <PrayerNotificationBanner

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mushaf-ajza-v3';
+const CACHE_NAME = 'mushaf-ajza-v4';
 const CORE_ASSETS = [
   '/',
   '/index.html',
