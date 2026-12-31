@@ -111,6 +111,13 @@ import {
   unlockTakbirAudio,
 } from './services/takbirAudioService';
 import {
+  GaplessQuranPlayer,
+  getCachedTrimmedAyah,
+  prepareTrimmedAyah,
+  supportsGaplessWebAudio,
+  unlockGaplessAudio,
+} from './services/gaplessAudioService';
+import {
   fetchJuz,
   fetchAyahTafsirPage,
   getAudioUrls,
@@ -471,6 +478,10 @@ const App: React.FC = () => {
     const a1 = new Audio();
     a0.preload = 'auto';
     a1.preload = 'auto';
+    a0.setAttribute('playsinline', 'true');
+    a0.setAttribute('webkit-playsinline', 'true');
+    a1.setAttribute('playsinline', 'true');
+    a1.setAttribute('webkit-playsinline', 'true');
     audioPairRef.current = [a0, a1];
   }
   const activeSlotRef = useRef<0 | 1>(0);
@@ -490,6 +501,15 @@ const App: React.FC = () => {
   const blobCacheRef = useRef<Map<string, string>>(new Map());
   const inflightPrefetchRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const isManualStopRef = useRef(false);
+  const isSwitchingSrcRef = useRef(false);
+  const playRequestIdRef = useRef(0);
+  const gaplessPlayerRef = useRef<GaplessQuranPlayer | null>(null);
+  const gaplessTransitionRef = useRef<{
+    nextAyah: Ayah | null;
+    nextIteration: number;
+    nextAyahIteration: number;
+    isSameAyahRepeat: boolean;
+  } | null>(null);
   const echoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const echoIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ayahRefs = useRef<{ [key: number]: HTMLSpanElement | null }>({});
@@ -741,6 +761,7 @@ const App: React.FC = () => {
       audioPairRef.current[0].playbackRate = playbackSpeed;
       audioPairRef.current[1].playbackRate = playbackSpeed;
     }
+    gaplessPlayerRef.current?.setPlaybackRate(playbackSpeed);
   }, [playbackSpeed]);
 
   const clearEchoTimer = useCallback(() => {
@@ -804,6 +825,7 @@ const App: React.FC = () => {
 
   const safePause = useCallback(async () => {
     clearEchoTimer();
+    gaplessPlayerRef.current?.pause();
     const audio = getActiveAudio();
     if (playPromiseRef.current) {
       try {
@@ -826,9 +848,10 @@ const App: React.FC = () => {
     safePauseRef.current = safePause;
   }, [safePause]);
 
-  // Unlock Takbir audio on first user interaction so mobile browsers allow scheduled playback
+  // Unlock Takbir & Web Audio engine on first user interaction for mobile browsers
   useEffect(() => {
     const handleFirstGesture = () => {
+      unlockGaplessAudio();
       unlockTakbirAudio().then((ok) => {
         if (ok) {
           window.removeEventListener('pointerdown', handleFirstGesture);
@@ -986,6 +1009,9 @@ const App: React.FC = () => {
 
   const stopPlayback = useCallback(async () => {
     isManualStopRef.current = true;
+    playRequestIdRef.current += 1;
+    gaplessTransitionRef.current = null;
+    gaplessPlayerRef.current?.stop();
     clearEchoTimer();
     await safePause();
     if (audioPairRef.current) {
@@ -1172,12 +1198,32 @@ const App: React.FC = () => {
   const scrollToAyah = useCallback(
     (ayahNumber: number, force = false) => {
       if (!force && !settings.autoScrollToAyah) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       setTimeout(() => {
         ayahRefs.current[ayahNumber]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 60);
     },
     [settings.autoScrollToAyah]
   );
+
+  const updateMediaSessionMetadata = useCallback((ayah: Ayah, reciter: Reciter) => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof MediaMetadata === 'undefined') return;
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `${ayah.surah.name} · آية ${ayah.numberInSurah}`,
+        artist: reciter.name,
+        album: `مصحف الأجزاء · الجزء ${ayah.juz}`,
+        artwork: [
+          { src: `${origin}/icon-192.png`, sizes: '192x192', type: 'image/png' },
+          { src: `${origin}/icon-512.png`, sizes: '512x512', type: 'image/png' },
+        ],
+      });
+    } catch {
+      // Ignore MediaMetadata errors on unsupported browsers
+    }
+  }, []);
 
   const computeNextTransition = useCallback(
     (
@@ -1309,33 +1355,86 @@ const App: React.FC = () => {
       if (!juzData) return;
       const transition = computeNextTransition(fromAyah, passageIteration, ayahIteration);
       const nextAyah = transition.nextAyah;
+      const useGapless = supportsGaplessWebAudio();
+      const shouldQueueGapless =
+        useGapless && !(activePattern === 'memorization' && pauseBetweenSeconds > 0);
+      const staySingleElement =
+        !isDesktop || (typeof document !== 'undefined' && document.hidden);
+
+      gaplessTransitionRef.current = transition;
+
+      if (useGapless && gaplessPlayerRef.current?.isPlaying()) {
+        if (nextAyah && shouldQueueGapless) {
+          const nextKey = `${reciter.identifier}:${nextAyah.number}`;
+          const cachedTrimmed = getCachedTrimmedAyah(nextKey);
+          if (cachedTrimmed) {
+            gaplessPlayerRef.current.queueNext(nextAyah.number, cachedTrimmed);
+          } else {
+            const expectedCurrentAyah = fromAyah.number;
+            prepareTrimmedAyah(nextKey, getAudioUrls(nextAyah, reciter)).then((trimmed) => {
+              if (!trimmed) return;
+              const player = gaplessPlayerRef.current;
+              const latestTrans = gaplessTransitionRef.current;
+              if (
+                player?.isPlaying() &&
+                player.getCurrentAyahNumber() === expectedCurrentAyah &&
+                latestTrans?.nextAyah?.number === nextAyah.number
+              ) {
+                player.queueNext(nextAyah.number, trimmed);
+              }
+            });
+          }
+        } else {
+          gaplessPlayerRef.current.clearQueued();
+        }
+
+        // Pre-decode upcoming ayahs into trimmed PCM buffers for zero-gap continuous playback
+        const idx = juzData.ayahs.findIndex((a) => a.number === fromAyah.number);
+        if (idx !== -1) {
+          const lookahead = staySingleElement ? 5 : 4;
+          for (let offset = 1; offset <= lookahead; offset++) {
+            const upcoming = juzData.ayahs[idx + offset];
+            if (upcoming) {
+              prepareTrimmedAyah(
+                `${reciter.identifier}:${upcoming.number}`,
+                getAudioUrls(upcoming, reciter)
+              );
+            }
+          }
+        }
+        return;
+      }
+
       if (nextAyah && !transition.isSameAyahRepeat) {
-        const standby = getStandbyAudio();
-        const existingStandby = standbyMetaRef.current;
-        if (
-          !existingStandby ||
-          existingStandby.ayahNumber !== nextAyah.number ||
-          existingStandby.reciterId !== reciter.identifier
-        ) {
-          const urls = getAudioUrls(nextAyah, reciter);
-          const cachedBlob = blobCacheRef.current.get(`${reciter.identifier}:${nextAyah.number}`);
-          standbyMetaRef.current = {
-            urls,
-            index: 0,
-            ayahNumber: nextAyah.number,
-            reciterId: reciter.identifier,
-          };
-          standby.pause();
-          standby.src = cachedBlob || urls[0];
-          standby.playbackRate = playbackSpeed;
-          standby.load();
+        if (!staySingleElement) {
+          const standby = getStandbyAudio();
+          const existingStandby = standbyMetaRef.current;
+          if (
+            !existingStandby ||
+            existingStandby.ayahNumber !== nextAyah.number ||
+            existingStandby.reciterId !== reciter.identifier
+          ) {
+            const urls = getAudioUrls(nextAyah, reciter);
+            const cachedBlob = blobCacheRef.current.get(`${reciter.identifier}:${nextAyah.number}`);
+            standbyMetaRef.current = {
+              urls,
+              index: 0,
+              ayahNumber: nextAyah.number,
+              reciterId: reciter.identifier,
+            };
+            standby.pause();
+            standby.src = cachedBlob || urls[0];
+            standby.playbackRate = playbackSpeed;
+            standby.load();
+          }
         }
         prefetchAyahBlob(nextAyah, reciter);
       }
 
       const idx = juzData.ayahs.findIndex((a) => a.number === fromAyah.number);
       if (idx !== -1) {
-        for (let offset = 1; offset <= 3; offset++) {
+        const lookahead = staySingleElement ? 5 : 3;
+        for (let offset = 1; offset <= lookahead; offset++) {
           const upcoming = juzData.ayahs[idx + offset];
           if (upcoming) {
             prefetchAyahBlob(upcoming, reciter);
@@ -1343,12 +1442,22 @@ const App: React.FC = () => {
         }
       }
     },
-    [juzData, computeNextTransition, getStandbyAudio, playbackSpeed, prefetchAyahBlob]
+    [
+      juzData,
+      isDesktop,
+      activePattern,
+      pauseBetweenSeconds,
+      computeNextTransition,
+      getStandbyAudio,
+      playbackSpeed,
+      prefetchAyahBlob,
+    ]
   );
 
   const playAyah = useCallback(
     async (ayah: Ayah, reciterOverride?: Reciter) => {
       const reciterToUse = reciterOverride || selectedReciter;
+      const reqId = ++playRequestIdRef.current;
       clearEchoTimer();
       setActiveAyah(ayah);
       setAudioError(null);
@@ -1358,14 +1467,54 @@ const App: React.FC = () => {
       const audio = getActiveAudio();
       const standby = getStandbyAudio();
       const urls = getAudioUrls(ayah, reciterToUse);
-      const cachedBlob = blobCacheRef.current.get(`${reciterToUse.identifier}:${ayah.number}`);
-
-      if (!cachedBlob) {
-        setIsAudioLoading(true);
-      }
+      const ayahKey = `${reciterToUse.identifier}:${ayah.number}`;
 
       standby.pause();
       await safePause();
+      if (reqId !== playRequestIdRef.current) return;
+
+      updateMediaSessionMetadata(ayah, reciterToUse);
+
+      // Prefer Web Audio API gapless & silence-trimmed playback when supported
+      if (supportsGaplessWebAudio() && gaplessPlayerRef.current) {
+        const cachedTrimmed = getCachedTrimmedAyah(ayahKey);
+        if (!cachedTrimmed) {
+          setIsAudioLoading(true);
+        }
+        const trimmed = cachedTrimmed || (await prepareTrimmedAyah(ayahKey, urls));
+        if (reqId !== playRequestIdRef.current) return;
+
+        if (trimmed) {
+          audio.pause();
+          activeMetaRef.current = {
+            urls,
+            index: 0,
+            ayahNumber: ayah.number,
+            reciterId: reciterToUse.identifier,
+          };
+          standbyMetaRef.current = null;
+          const started = await gaplessPlayerRef.current.playNow(
+            ayah.number,
+            trimmed,
+            playbackSpeed,
+            0
+          );
+          if (reqId !== playRequestIdRef.current) return;
+          if (started) {
+            setIsPlaying(true);
+            setIsAudioLoading(false);
+            preloadUpcomingAyahs(ayah, reciterToUse, currentIteration, currentAyahIteration);
+            return;
+          }
+        }
+      }
+
+      // Automatic HTMLAudioElement fallback if Web Audio / CORS decode is unavailable
+      gaplessPlayerRef.current?.stop();
+      const cachedBlob = blobCacheRef.current.get(ayahKey);
+      if (!cachedBlob) {
+        setIsAudioLoading(true);
+      }
 
       activeMetaRef.current = {
         urls,
@@ -1375,6 +1524,7 @@ const App: React.FC = () => {
       };
       standbyMetaRef.current = null;
 
+      isSwitchingSrcRef.current = true;
       audio.src = cachedBlob || urls[0];
       audio.playbackRate = playbackSpeed;
 
@@ -1386,9 +1536,11 @@ const App: React.FC = () => {
           playPromiseRef.current = promise;
           await promise;
         }
+        isSwitchingSrcRef.current = false;
         setIsPlaying(true);
         setIsAudioLoading(false);
       } catch (err: any) {
+        isSwitchingSrcRef.current = false;
         if (err?.name === 'AbortError') {
           return;
         }
@@ -1423,6 +1575,7 @@ const App: React.FC = () => {
       getActiveAudio,
       getStandbyAudio,
       preloadUpcomingAyahs,
+      updateMediaSessionMetadata,
       currentIteration,
       currentAyahIteration,
     ]
@@ -1438,6 +1591,8 @@ const App: React.FC = () => {
       }
     ) => {
       if (!transition.nextAyah) {
+        gaplessTransitionRef.current = null;
+        gaplessPlayerRef.current?.stop();
         setIsPlaying(false);
         setCurrentIteration(1);
         setCurrentAyahIteration(1);
@@ -1446,6 +1601,37 @@ const App: React.FC = () => {
 
       setCurrentIteration(transition.nextIteration);
       setCurrentAyahIteration(transition.nextAyahIteration);
+
+      // If Web Audio gapless player is active, play the trimmed ayah seamlessly
+      if (supportsGaplessWebAudio() && gaplessPlayerRef.current && transition.nextAyah) {
+        const nextAyah = transition.nextAyah;
+        const nextKey = `${selectedReciter.identifier}:${nextAyah.number}`;
+        const cachedTrimmed = getCachedTrimmedAyah(nextKey);
+        if (cachedTrimmed) {
+          updateMediaSessionMetadata(nextAyah, selectedReciter);
+          gaplessPlayerRef.current
+            .playNow(nextAyah.number, cachedTrimmed, playbackSpeed, 0)
+            .then((started) => {
+              if (started) {
+                setActiveAyah(nextAyah);
+                setAudioError(null);
+                setIsAudioLoading(false);
+                setIsPlaying(true);
+                recordAyahProgress(nextAyah);
+                scrollToAyah(nextAyah.number);
+                preloadUpcomingAyahs(
+                  nextAyah,
+                  selectedReciter,
+                  transition.nextIteration,
+                  transition.nextAyahIteration
+                );
+              } else {
+                playAyah(nextAyah);
+              }
+            });
+          return;
+        }
+      }
 
       if (transition.isSameAyahRepeat) {
         const activeAudio = getActiveAudio();
@@ -1469,6 +1655,82 @@ const App: React.FC = () => {
       }
 
       const nextAyah = transition.nextAyah;
+      const staySingleElement =
+        !isDesktop || (typeof document !== 'undefined' && document.hidden);
+
+      // Update lock-screen MediaSession synchronously before switching source
+      updateMediaSessionMetadata(nextAyah, selectedReciter);
+
+      // CRITICAL FOR BACKGROUND/LOCK-SCREEN PLAYBACK:
+      // Mobile browsers (Samsung Browser, Chrome Android, Safari) keep background audio
+      // alive ONLY on the currently active HTMLAudioElement. Reusing the active element
+      // synchronously inside `ended` with prefetched blob URLs keeps recitation uninterrupted.
+      if (staySingleElement) {
+        const activeAudio = getActiveAudio();
+        const urls = getAudioUrls(nextAyah, selectedReciter);
+        const cachedBlob = blobCacheRef.current.get(
+          `${selectedReciter.identifier}:${nextAyah.number}`
+        );
+
+        activeMetaRef.current = {
+          urls,
+          index: 0,
+          ayahNumber: nextAyah.number,
+          reciterId: selectedReciter.identifier,
+        };
+        standbyMetaRef.current = null;
+
+        isSwitchingSrcRef.current = true;
+        activeAudio.src = cachedBlob || urls[0];
+        activeAudio.playbackRate = playbackSpeed;
+        const promise = activeAudio.play();
+        if (promise !== undefined) {
+          playPromiseRef.current = promise;
+          promise
+            .then(() => {
+              isSwitchingSrcRef.current = false;
+            })
+            .catch((err: any) => {
+              isSwitchingSrcRef.current = false;
+              if (err?.name === 'AbortError') return;
+              // Retry fallback CDN URL on the SAME active audio element
+              const meta = activeMetaRef.current;
+              if (meta && meta.index + 1 < meta.urls.length) {
+                meta.index += 1;
+                activeAudio.src = meta.urls[meta.index];
+                activeAudio.playbackRate = playbackSpeed;
+                const retry = activeAudio.play();
+                if (retry !== undefined) {
+                  playPromiseRef.current = retry;
+                  retry.catch(() => {
+                    setIsPlaying(false);
+                    setIsAudioLoading(false);
+                  });
+                }
+              } else {
+                setIsPlaying(false);
+                setIsAudioLoading(false);
+              }
+            });
+        } else {
+          isSwitchingSrcRef.current = false;
+        }
+
+        setActiveAyah(nextAyah);
+        setAudioError(null);
+        setIsAudioLoading(!cachedBlob);
+        setIsPlaying(true);
+        recordAyahProgress(nextAyah);
+        scrollToAyah(nextAyah.number);
+        preloadUpcomingAyahs(
+          nextAyah,
+          selectedReciter,
+          transition.nextIteration,
+          transition.nextAyahIteration
+        );
+        return;
+      }
+
       const standby = getStandbyAudio();
       const standbyMeta = standbyMetaRef.current;
 
@@ -1514,6 +1776,7 @@ const App: React.FC = () => {
     },
     [
       activeAyah,
+      isDesktop,
       getActiveAudio,
       getStandbyAudio,
       playbackSpeed,
@@ -1522,6 +1785,7 @@ const App: React.FC = () => {
       recordAyahProgress,
       scrollToAyah,
       selectedReciter,
+      updateMediaSessionMetadata,
     ]
   );
 
@@ -1660,8 +1924,29 @@ const App: React.FC = () => {
       };
 
       const handlePause = () => {
-        if (isCurrentActive() && !audio.ended) {
+        if (isCurrentActive() && !audio.ended && !isSwitchingSrcRef.current) {
           setIsPlaying(false);
+        }
+      };
+
+      const handleTimeUpdate = () => {
+        if (!isCurrentActive()) return;
+        if (
+          typeof navigator !== 'undefined' &&
+          'mediaSession' in navigator &&
+          typeof navigator.mediaSession.setPositionState === 'function' &&
+          Number.isFinite(audio.duration) &&
+          audio.duration > 0
+        ) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: audio.duration,
+              playbackRate: audio.playbackRate || 1,
+              position: Math.min(audio.currentTime, audio.duration),
+            });
+          } catch {
+            // Ignore position state errors on partial streams
+          }
         }
       };
 
@@ -1692,6 +1977,7 @@ const App: React.FC = () => {
           return;
         }
         if (isCurrentActive()) {
+          isSwitchingSrcRef.current = false;
           setIsAudioLoading(false);
           setIsPlaying(false);
           setAudioError(`تعذر تحميل ملف الصوت للقارئ ${selectedReciterRef.current.name}.`);
@@ -1702,6 +1988,7 @@ const App: React.FC = () => {
       audio.addEventListener('canplay', handleCanPlay);
       audio.addEventListener('play', handlePlay);
       audio.addEventListener('pause', handlePause);
+      audio.addEventListener('timeupdate', handleTimeUpdate);
       audio.addEventListener('ended', handleEnded);
       audio.addEventListener('error', handleError);
 
@@ -1710,6 +1997,7 @@ const App: React.FC = () => {
         audio.removeEventListener('canplay', handleCanPlay);
         audio.removeEventListener('play', handlePlay);
         audio.removeEventListener('pause', handlePause);
+        audio.removeEventListener('timeupdate', handleTimeUpdate);
         audio.removeEventListener('ended', handleEnded);
         audio.removeEventListener('error', handleError);
       };
@@ -1726,12 +2014,14 @@ const App: React.FC = () => {
     setSelectedReciter(newReciter);
     setAudioError(null);
     standbyMetaRef.current = null;
+    gaplessTransitionRef.current = null;
 
     if (activeAyah) {
       if (isPlaying) {
         playAyah(activeAyah, newReciter);
       } else {
         isManualStopRef.current = true;
+        gaplessPlayerRef.current?.stop();
         if (audioPairRef.current) {
           for (const el of audioPairRef.current) {
             el.pause();
@@ -1761,6 +2051,21 @@ const App: React.FC = () => {
       await safePause();
       setIsPlaying(false);
       return;
+    }
+
+    // Fast resume if paused inside the gapless Web Audio engine
+    const targetKey = `${selectedReciter.identifier}:${targetAyah.number}`;
+    if (
+      gaplessPlayerRef.current?.isActive() &&
+      gaplessPlayerRef.current.getCurrentKey() === targetKey
+    ) {
+      const resumed = await gaplessPlayerRef.current.resume();
+      if (resumed) {
+        setIsPlaying(true);
+        setIsAudioLoading(false);
+        preloadUpcomingAyahs(targetAyah, selectedReciter, currentIteration, currentAyahIteration);
+        return;
+      }
     }
 
     const meta = activeMetaRef.current;
@@ -1802,6 +2107,200 @@ const App: React.FC = () => {
     currentAyahIteration,
     playAyah,
   ]);
+
+  // Keep MediaSession metadata, playbackState, and lock-screen controls synchronized
+  const playPrevAyahRef = useRef(playPrevAyah);
+  const handlePlayPauseRef = useRef(handlePlayPauseToggle);
+  const stopPlaybackRef = useRef(stopPlayback);
+  const activeAyahRef = useRef(activeAyah);
+  const autoScrollRef = useRef(settings.autoScrollToAyah);
+
+  useEffect(() => {
+    playPrevAyahRef.current = playPrevAyah;
+  }, [playPrevAyah]);
+
+  useEffect(() => {
+    handlePlayPauseRef.current = handlePlayPauseToggle;
+  }, [handlePlayPauseToggle]);
+
+  useEffect(() => {
+    stopPlaybackRef.current = stopPlayback;
+  }, [stopPlayback]);
+
+  useEffect(() => {
+    activeAyahRef.current = activeAyah;
+  }, [activeAyah]);
+
+  useEffect(() => {
+    autoScrollRef.current = settings.autoScrollToAyah;
+  }, [settings.autoScrollToAyah]);
+
+  useEffect(() => {
+    if (activeAyah) {
+      updateMediaSessionMetadata(activeAyah, selectedReciter);
+    }
+  }, [activeAyah, selectedReciter, updateMediaSessionMetadata]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : activeAyah ? 'paused' : 'none';
+    } catch {
+      // Ignore unsupported state assignment
+    }
+  }, [isPlaying, activeAyah]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const setHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null
+    ) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Unsupported action on this browser
+      }
+    };
+
+    setHandler('play', () => {
+      if (!isPlayingRef.current) {
+        handlePlayPauseRef.current();
+      }
+    });
+    setHandler('pause', () => {
+      if (isPlayingRef.current) {
+        handlePlayPauseRef.current();
+      }
+    });
+    setHandler('stop', () => {
+      stopPlaybackRef.current();
+    });
+    setHandler('previoustrack', () => {
+      playPrevAyahRef.current();
+    });
+    setHandler('nexttrack', () => {
+      playNextAyahRef.current();
+    });
+    setHandler('seekbackward', (details) => {
+      const offset = details.seekOffset || 5;
+      if (gaplessPlayerRef.current?.isActive()) {
+        gaplessPlayerRef.current.seekBy(-offset);
+        return;
+      }
+      const audio = getActiveAudio();
+      audio.currentTime = Math.max(0, audio.currentTime - offset);
+    });
+    setHandler('seekforward', (details) => {
+      const offset = details.seekOffset || 5;
+      if (gaplessPlayerRef.current?.isActive()) {
+        gaplessPlayerRef.current.seekBy(offset);
+        return;
+      }
+      const audio = getActiveAudio();
+      if (Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(audio.duration, audio.currentTime + offset);
+      }
+    });
+
+    return () => {
+      setHandler('play', null);
+      setHandler('pause', null);
+      setHandler('stop', null);
+      setHandler('previoustrack', null);
+      setHandler('nexttrack', null);
+      setHandler('seekbackward', null);
+      setHandler('seekforward', null);
+    };
+  }, [getActiveAudio]);
+
+  // Initialize GaplessQuranPlayer once with fresh refs for zero-gap silence-trimmed ayah chaining
+  const recordAyahProgressRef = useRef(recordAyahProgress);
+  const scrollToAyahRef = useRef(scrollToAyah);
+  const preloadUpcomingRef = useRef(preloadUpcomingAyahs);
+
+  useEffect(() => {
+    recordAyahProgressRef.current = recordAyahProgress;
+  }, [recordAyahProgress]);
+
+  useEffect(() => {
+    scrollToAyahRef.current = scrollToAyah;
+  }, [scrollToAyah]);
+
+  useEffect(() => {
+    preloadUpcomingRef.current = preloadUpcomingAyahs;
+  }, [preloadUpcomingAyahs]);
+
+  useEffect(() => {
+    if (!supportsGaplessWebAudio()) return;
+    const player = new GaplessQuranPlayer({
+      onAyahEnded: (_endedAyahNumber, promotedQueued) => {
+        if (promotedQueued) {
+          const trans = gaplessTransitionRef.current;
+          const nextAyah = trans?.nextAyah;
+          if (trans && nextAyah) {
+            const reciter = selectedReciterRef.current;
+            setCurrentIteration(trans.nextIteration);
+            setCurrentAyahIteration(trans.nextAyahIteration);
+            setActiveAyah(nextAyah);
+            setAudioError(null);
+            setIsAudioLoading(false);
+            setIsPlaying(true);
+            recordAyahProgressRef.current(nextAyah);
+            updateMediaSessionMetadata(nextAyah, reciter);
+            scrollToAyahRef.current(nextAyah.number);
+            preloadUpcomingRef.current(
+              nextAyah,
+              reciter,
+              trans.nextIteration,
+              trans.nextAyahIteration
+            );
+            return;
+          }
+        }
+        playNextAyahRef.current();
+      },
+      onPositionUpdate: (position, duration, rate) => {
+        if (
+          typeof navigator !== 'undefined' &&
+          'mediaSession' in navigator &&
+          typeof navigator.mediaSession.setPositionState === 'function' &&
+          Number.isFinite(duration) &&
+          duration > 0
+        ) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration,
+              playbackRate: rate || 1,
+              position: Math.min(position, duration),
+            });
+          } catch {
+            // Ignore position state errors
+          }
+        }
+      },
+    });
+    gaplessPlayerRef.current = player;
+    return () => {
+      player.stop();
+      gaplessPlayerRef.current = null;
+    };
+  }, [updateMediaSessionMetadata]);
+
+  // Re-sync scroll position to the currently reciting ayah when the user unlocks the screen
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && autoScrollRef.current && activeAyahRef.current) {
+        ayahRefs.current[activeAyahRef.current.number]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   const startMemorizationCycle = useCallback(() => {
     if (!juzData || juzData.ayahs.length === 0) return;
